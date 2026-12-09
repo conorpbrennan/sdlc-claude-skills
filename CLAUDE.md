@@ -57,7 +57,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | `/commit-prep`, `/review-timing`, `/feature`, `/feature-new`, `/sdlc:main-model`, `/sdlc:max-rounds` | `commands/` |
 | `/verify` and its recorder | `commands/verify.md`, `src/hooks/record-verification.js` |
 | `gh pr create` gate (advisory by default) | `src/hooks/pre-pr-verify.js` |
-| `branch-review` skill and `/sdlc:branch-review` command | `skills/branch-review/`, `commands/branch-review.md` |
+| `branch-review-run` skill and `/sdlc:branch-review` command | `skills/branch-review-run/`, `commands/branch-review.md` |
 | `gh pr create` branch-review gate (advisory by default) | `src/hooks/pre-pr-branch-review.js`, `src/hooks/lib/branch-review.js`, `src/hooks/lib/branch-repos-config.js`, `src/hooks/lib/branch-report.js`, `src/hooks/lib/branch-repos-write.js`, `src/hooks/branch-review-cli.js` |
 | `branchReview` config key (`model`, `maxRounds`, `maxChangedLines`) | `src/hooks/lib/review-config.js`, `.claude/sdlc-review.json.example` |
 | Pre/post-commit hooks and their libs | `src/hooks/` |

@@ -8,8 +8,8 @@ const path = require('path');
 const { parseReport } = require('./hooks/lib/branch-report.js');
 
 const ROOT = path.join(__dirname, '..');
-const PROMPT_PATH = path.join(ROOT, 'skills', 'branch-review', 'reviewer-prompt.md');
-const SKILL_PATH = path.join(ROOT, 'skills', 'branch-review', 'SKILL.md');
+const PROMPT_PATH = path.join(ROOT, 'skills', 'branch-review-run', 'reviewer-prompt.md');
+const SKILL_PATH = path.join(ROOT, 'skills', 'branch-review-run', 'SKILL.md');
 const COMMAND_PATH = path.join(ROOT, 'commands', 'branch-review.md');
 const QUESTION_COUNT = 7;
 const PASS_TRAILER = 'BRANCH_GATE: PASS';
@@ -67,15 +67,21 @@ console.log('\nSKILL.md:');
     for (const n of needles) ok('names ' + n, skill.includes(n));
     ok('has no git hash-object', !skill.includes('git hash-object'));
     ok('has no printf', !skill.includes('printf'));
-    ok('has name and argument-hint frontmatter', /^name: branch-review$/m.test(skill) && /^argument-hint:/m.test(skill));
+    ok('has name and argument-hint frontmatter', /^name: branch-review-run$/m.test(skill) && /^argument-hint:/m.test(skill));
 }
 
 console.log('\ncommands/branch-review.md:');
 {
-    const needles = ['sdlc:branch-review', '`on`', '`off`', '`status`', 'branch-review-cli.js', 'enable', 'disable'];
+    const needles = ['sdlc:branch-review-run', '`on`', '`off`', '`status`', 'branch-review-cli.js', 'enable', 'disable'];
     for (const n of needles) ok('names ' + n, command.includes(n));
     ok('has no writeFileSync or renameSync', !/writeFileSync|renameSync/.test(command));
     ok('has description and Arguments line', /^description:/m.test(command) && /^## Arguments:/m.test(command));
+}
+
+console.log('\nSkill and command names:');
+{
+    const skillName = (/^name: (.+)$/m.exec(skill) || [])[1];
+    ok('skill name differs from the command name (a clash loops the Skill tool)', skillName !== 'branch-review');
 }
 
 console.log(`\nResults: ${passed} passed, ${failed} failed`);

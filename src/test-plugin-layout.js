@@ -297,7 +297,7 @@ assert('every hook script in src/hooks/ is wired in hooks.json',
 console.log('\nSkills at the plugin layout paths:');
 const skillDirs = listDir(SKILLS_DIR).filter(e => e.isDirectory()).map(e => e.name).sort();
 assert('skills/ holds the five shipped skills', skillDirs,
-    ['branch-review', 'code-review-implementer', 'code-review-pre-commit', 'english-prose', 'plan-spec']);
+    ['branch-review-run', 'code-review-implementer', 'code-review-pre-commit', 'english-prose', 'plan-spec']);
 for (const dir of skillDirs) {
     assert(`skills/${dir}/SKILL.md name matches its directory`,
         frontmatterName(path.join(SKILLS_DIR, dir, 'SKILL.md')), dir);
