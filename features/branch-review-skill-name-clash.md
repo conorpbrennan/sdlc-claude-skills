@@ -19,9 +19,20 @@
 - commands/branch-review.md
 - skills/branch-review-run/SKILL.md
 - skills/branch-review-run/reviewer-prompt.md
+- skills/branch-review/SKILL.md
+- skills/branch-review/reviewer-prompt.md
 - src/test-branch-review-skill.js
 - src/test-plugin-layout.js
 
 ## History
 
-<!-- populated on commit -->
+- 2026-12-09 `a2e0c90` — branch-review: rename the skill to branch-review-run so it stops shadowing the command
+  - .claude-plugin/plugin.json
+  - CLAUDE.md
+  - commands/branch-review.md
+  - skills/branch-review-run/SKILL.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - skills/branch-review/SKILL.md
+  - skills/branch-review/reviewer-prompt.md
+  - src/test-branch-review-skill.js
+  - src/test-plugin-layout.js
