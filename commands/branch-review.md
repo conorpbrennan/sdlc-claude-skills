@@ -21,7 +21,7 @@ review after the last commit and before `gh pr create`.
    result line and STOP. Do not invoke the skill, run a review or write a
    marker. If `enable` or `disable` prints `ok: false`, relay the `error`.
    This command holds no write logic: the CLI owns it.
-3. Any other first argument, or none: invoke the `sdlc:branch-review` skill
+3. Any other first argument, or none: invoke the `sdlc:branch-review-run` skill
    and follow it. It plans, dispatches fresh reviewers, checks each report
    with the CLI, and records the marker on PASS. It does not commit, push or
    open the PR.

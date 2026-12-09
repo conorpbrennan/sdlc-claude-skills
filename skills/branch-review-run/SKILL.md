@@ -1,5 +1,5 @@
 ---
-name: branch-review
+name: branch-review-run
 description: Review the whole branch against its base before the pull request, with a fresh reviewer that reads changed files whole and looks for defects that only show across files. Records the review marker that the gh pr create gate checks. Use before opening a PR on a repo where the branch-review gate is on.
 argument-hint: "[no arguments]"
 ---
