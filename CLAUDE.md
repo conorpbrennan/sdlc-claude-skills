@@ -73,6 +73,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | `/sdlc:handoff` | `commands/handoff.md` |
 | `/sdlc:model-spend` and its tool | `commands/model-spend.md`, `tools/model-spend.js`, `tools/lib/prices.js`, `tools/lib/orch-signals.js` |
 | `/sdlc:fit` and its tool | `commands/fit.md`, `tools/usage-fit.js` |
+| `/sdlc:followup-fixes` and its tool (`followupFixes` key) | `commands/followup-fixes.md`, `tools/followup-fixes.js`, `tools/lib/followup-fixes.js`, `src/hooks/lib/review-config.js` |
 
 `node tools/model-spend.js` section 9 reports orchestration signals per 10 implementer dispatches; section 10 reports the PARTIAL rate by dispatch size (prompt bytes, tool calls, files edited, test files named).
 

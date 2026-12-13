@@ -6,6 +6,8 @@
 //   node review-config-cli.js branch-review [--repo <path>]
 //   node review-config-cli.js main-model show [--repo <path>] | set <haiku|sonnet|opus> | off
 //   node review-config-cli.js max-rounds show | set <n> [--repo <path>]
+//   node review-config-cli.js followup-fixes show [--repo <path>] | set <key> <value>
+//       key: windowDays, lookbackDays, minSharedFiles (integers >= 1) or fixPattern (a regex)
 //
 // Prints one JSON line. The repo defaults to the git toplevel of the cwd and
 // the staged paths come from `git diff --cached`. A git failure does not stop
@@ -15,7 +17,13 @@
 const path = require('path');
 const { gitRead, locateRepo, splitNul } = require('./lib/git-read.js');
 const { stepState } = require('./lib/steps.js');
-const { resolveReview, resolvePlanReview, resolveBranchReview, resolveMainModel, setMainModel, resolveMaxRounds, setMaxRounds, repoConfigPath, MAIN_MODEL_OFF } = require('./lib/review-config.js');
+const { resolveReview, resolvePlanReview, resolveBranchReview, resolveMainModel, setMainModel, resolveMaxRounds, setMaxRounds, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, repoConfigPath, MAIN_MODEL_OFF } = require('./lib/review-config.js');
+
+const SHOW = 'show';
+const SET = 'set';
+const REPO_SOURCE = 'repo config';
+// setFollowupFixes errors that are the caller's fault (exit 2), not the file's (exit 1).
+const IS_VALUE_ERROR = /is not (one of|an integer|a non-empty)/;
 
 // A flag with no value (last on the line, or followed by another flag) is a
 // usage error, reported through `error`.
@@ -84,6 +92,39 @@ function maxRoundsCmd(argv, repoRoot) {
     return 0;
 }
 
+// followup-fixes show | set <key> <value> against the user sdlc-review.json.
+// Exit 2 for a usage error, an unknown key or an invalid value, 1 when the file
+// cannot be safely written. A repo file that sets the same key wins over the
+// user file, so set warns on stderr when one does.
+//
+// Args:
+//   argv: the CLI args, argv[0] being the subcommand.
+//   repoRoot: absolute path of the repo whose config is read.
+// Returns:
+//   The process exit code.
+function followupFixesCmd(argv, repoRoot) {
+    const [, action, key, value] = argv;
+    if (action === SHOW) {
+        console.log(JSON.stringify(resolveFollowupFixes({ repoRoot })));
+        return 0;
+    }
+    if (action !== SET || !key || value === undefined || key.startsWith('--')) {
+        console.error(`usage: review-config-cli.js followup-fixes show | set <${FOLLOWUP_FIXES_KEYS.join('|')}> <value>`);
+        return 2;
+    }
+    const res = setFollowupFixes(key, value);
+    if (!res.ok) {
+        console.error(`${res.path}: ${res.error}`);
+        return IS_VALUE_ERROR.test(res.error) ? 2 : 1;
+    }
+    const now = resolveFollowupFixes({ repoRoot });
+    if (now.sources[key] === REPO_SOURCE) {
+        console.error(`${repoConfigPath(repoRoot)} sets ${FOLLOWUP_FIXES_SECTION}.${key} ${JSON.stringify(now[key])}, which wins in this repo`);
+    }
+    console.log(JSON.stringify({ key, value, path: res.path }));
+    return 0;
+}
+
 function main(argv) {
     const { cmd, flags, error } = parseArgs(argv);
     if (error) {
@@ -103,6 +144,7 @@ function main(argv) {
 
     if (cmd === 'main-model') return mainModelCmd(argv, repoRoot);
     if (cmd === 'max-rounds') return maxRoundsCmd(argv, repoRoot);
+    if (cmd === 'followup-fixes') return followupFixesCmd(argv, repoRoot);
     if (cmd === 'plan-review') {
         const res = resolvePlanReview({ repoRoot });
         const step = stepState('plan-review', { repoRoot });
@@ -138,7 +180,7 @@ function main(argv) {
         console.log(JSON.stringify(res));
         return 0;
     }
-    console.error('usage: review-config-cli.js review --round <n> [--model <m>] [--repo <path>] | plan-review [--repo <path>] | branch-review [--repo <path>] | main-model show | set <m> | off | max-rounds show | set <n>');
+    console.error('usage: review-config-cli.js review --round <n> [--model <m>] [--repo <path>] | plan-review [--repo <path>] | branch-review [--repo <path>] | main-model show | set <m> | off | max-rounds show | set <n> | followup-fixes show | set <key> <value>');
     return 2;
 }
 

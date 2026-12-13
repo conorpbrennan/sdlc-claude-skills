@@ -1,0 +1,180 @@
+// Tests for tools/lib/followup-fixes.js (pure analysis) and tools/followup-fixes.js (CLI).
+// Run: node tools/test-followup-fixes.js
+'use strict';
+
+require('../src/hooks/lib/isolate-git-env.js').isolateGitEnv();
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { analyze } = require('./lib/followup-fixes.js');
+
+const CLI = path.join(__dirname, 'followup-fixes.js');
+const DAY = 86400;
+const NOW = 1800000000;
+const CAVEAT = 'Heuristic: fix commits are found by subject pattern and linked by shared files; tune fixPattern, windowDays, minSharedFiles and hotFilePercent with /sdlc:followup-fixes set.';
+const CFG = { now: NOW, windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|fixed|hotfix|bugfix|revert)\\b', hotFilePercent: 30 };
+const GIT = 'git';
+const HOT_REPO_COMMITS = 22;
+let passed = 0;
+let failed = 0;
+
+// Records one check.
+// Args: name (string), cond (boolean), detail (any value shown on failure).
+// Returns: undefined.
+function ok(name, cond, detail) {
+    if (cond) { passed += 1; console.log('  PASS: ' + name); }
+    else { failed += 1; console.log('  FAIL: ' + name + (detail !== undefined ? ' -- ' + JSON.stringify(detail) : '')); }
+}
+
+// Builds a commit whose timestamp is daysAgo days before NOW.
+// Args: sha (string), daysAgo (number), subject (string), files (string[]).
+// Returns: { sha, ts, subject, files }.
+function c(sha, daysAgo, subject, files) {
+    return { sha, ts: NOW - daysAgo * DAY, subject, files };
+}
+
+// Runs a command with extra environment variables.
+// Args: cmd (string), args (string[]), env (object of extra variables), cwd (string).
+// Returns: the spawnSync result with string stdout and stderr.
+function run(cmd, args, env, cwd) {
+    return spawnSync(cmd, args, { encoding: 'utf8', env: { ...process.env, ...env }, cwd });
+}
+
+// Makes a scratch repo: one change commit 85 days before NOW, then one fix commit.
+// Args: tmp (string, parent directory), fixAfterDays (number, days between the two).
+// Returns: the repo path (string).
+function makeRepo(tmp, fixAfterDays) {
+    const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
+    run(GIT, ['init', '-q'], {}, repo);
+    const commitAt = (msg, ts) => {
+        fs.writeFileSync(path.join(repo, 'a.js'), msg + '\n');
+        const stamp = `${ts} +0000`;
+        const env = { GIT_AUTHOR_DATE: stamp, GIT_COMMITTER_DATE: stamp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+        run(GIT, ['add', 'a.js'], env, repo);
+        run(GIT, ['commit', '-q', '-m', msg], env, repo);
+    };
+    const t0 = NOW - 85 * DAY;
+    commitAt('add a', t0);
+    commitAt('fix a', t0 + fixAfterDays * DAY);
+    return repo;
+}
+
+// Makes a scratch repo of HOT_REPO_COMMITS commits that all touch VERSION.
+// Args: tmp (string, parent directory).
+// Returns: the repo path (string).
+function makeHotRepo(tmp) {
+    const repo = fs.mkdtempSync(path.join(tmp, 'hot-'));
+    run(GIT, ['init', '-q'], {}, repo);
+    for (let i = 0; i < HOT_REPO_COMMITS; i++) {
+        fs.writeFileSync(path.join(repo, 'VERSION'), `${i}\n`);
+        fs.writeFileSync(path.join(repo, `f${i}.js`), `${i}\n`);
+        const stamp = `${NOW - (85 - i) * DAY} +0000`;
+        const env = { GIT_AUTHOR_DATE: stamp, GIT_COMMITTER_DATE: stamp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+        run(GIT, ['add', '.'], env, repo);
+        run(GIT, ['commit', '-q', '-m', `add ${i}`], env, repo);
+    }
+    return repo;
+}
+
+// Builds n commits that all touch version.json: c1 also touches a.txt, c2 only
+// version.json, a fix 35 days ago touches a.txt and version.json.
+// Args: n (number, total commits including the fix).
+// Returns: commit array.
+function hotSet(n) {
+    const out = [c('c1', 40, 'add a', ['version.json', 'a.txt']), c('c2', 39, 'add b', ['version.json'])];
+    for (let i = 3; i < n; i++) out.push(c(`c${i}`, 60 + i % 20, `add ${i}`, ['version.json', `f${i}.txt`]));
+    out.push(c('fx', 35, 'fix a', ['a.txt', 'version.json']));
+    return out;
+}
+
+// Builds 20 commits where `hot` of them touch shared.txt (the first change and the fix always do).
+// Args: hot (number, commits touching shared.txt including those two).
+// Returns: commit array of 20.
+function sharedSet(hot) {
+    const out = [c('c0', 40, 'add', ['shared.txt'])];
+    for (let i = 1; i < 19; i++) out.push(c(`c${i}`, 60 + i % 20, `add ${i}`, i < hot - 1 ? ['shared.txt', `g${i}.txt`] : [`g${i}.txt`]));
+    out.push(c('fx', 35, 'fix', ['shared.txt']));
+    return out;
+}
+
+// Table of pure analysis cases, plus the fixShas and topFiles outputs.
+// Args: none. Returns: undefined.
+function testLibTable() {
+    console.log('lib table');
+    const cases = [
+        ['a same file in window', [c('c1', 40, 'add x', ['a.js']), c('f1', 35, 'fix x', ['a.js'])], {}, { changeCommits: 1, escaped: 1, unattributedFixes: 0 }],
+        ['b fix outside window', [c('c1', 40, 'add x', ['a.js']), c('f1', 20, 'fix x', ['a.js'])], {}, { changeCommits: 1, escaped: 0, unattributedFixes: 1 }],
+        ['c different file', [c('c1', 40, 'add x', ['a.js']), c('f1', 35, 'fix y', ['b.js'])], {}, { changeCommits: 1, escaped: 0, unattributedFixes: 1 }],
+        ['d only features and md overlap', [c('c1', 40, 'add x', ['features/x.md', 'README.md']), c('f1', 35, 'fix x', ['features/x.md', 'README.md'])], {}, { changeCommits: 1, escaped: 0, unattributedFixes: 1 }],
+        ['e minSharedFiles 2 with one shared', [c('c1', 40, 'add x', ['a.js', 'b.js']), c('f1', 35, 'fix x', ['a.js'])], { minSharedFiles: 2 }, { changeCommits: 1, escaped: 0 }],
+        ['f young change left out', [c('c1', 5, 'add x', ['a.js']), c('f1', 2, 'fix x', ['a.js'])], {}, { changeCommits: 0, escaped: 0 }],
+        ['g no change commits', [c('f1', 35, 'fix x', ['a.js'])], {}, { changeCommits: 0, rate: null, fixCommits: 1 }],
+        ['h two fixes one change', [c('c1', 40, 'add x', ['a.js']), c('f1', 38, 'fix x', ['a.js']), c('f2', 36, 'Fixed x again', ['a.js'])], {}, { changeCommits: 1, escaped: 1, rate: 1 }],
+    ];
+    for (const [name, commits, over, want] of cases) {
+        const r = analyze(commits, { ...CFG, ...over });
+        const got = {};
+        for (const k of Object.keys(want)) got[k] = r[k];
+        ok(name, JSON.stringify(got) === JSON.stringify(want), { got, want });
+    }
+    // Hot-file table: [name, commits, hotFilePercent, escaped shas, hotFiles].
+    const hotCases = [
+        ['hot: 25 commits, version.json ignored', hotSet(25), 30, ['c1'], [{ file: 'version.json', percent: 100 }]],
+        ['hot: 10 commits is below the minimum, nothing ignored', hotSet(10), 30, ['c1', 'c2'], []],
+        ['hot: hotFilePercent 100 never ignores', hotSet(25), 100, ['c1', 'c2'], []],
+    ];
+    for (const [name, commits, pct, wantEscaped, wantHot] of hotCases) {
+        const h = analyze(commits, { ...CFG, hotFilePercent: pct });
+        const gotEscaped = h.escapedCommits.map(e => e.sha);
+        ok(name, JSON.stringify(gotEscaped) === JSON.stringify(wantEscaped) && JSON.stringify(h.hotFiles) === JSON.stringify(wantHot), { gotEscaped, hot: h.hotFiles });
+    }
+    const hotTop = analyze(hotSet(25), CFG);
+    ok('hot: version.json absent from topFiles', JSON.stringify(hotTop.topFiles) === JSON.stringify([{ file: 'a.txt', fixes: 1 }]), hotTop.topFiles);
+    // Boundary: 20 commits at 30% is exactly 6. 6 files in it is not hot; 7 is.
+    const edge = hot => analyze(sharedSet(hot), { ...CFG, hotFilePercent: 30 }).hotFiles.map(h => h.file);
+    ok('hot: exactly the percent is not hot, one more is', JSON.stringify([edge(6), edge(7)]) === JSON.stringify([[], ['shared.txt']]), [edge(6), edge(7)]);
+
+    const r = analyze([c('c1', 40, 'add x', ['a.js']), c('f1', 38, 'fix x', ['a.js']), c('f2', 36, 'fix x', ['a.js'])], CFG);
+    ok('h fixShas both', JSON.stringify(r.escapedCommits) === JSON.stringify([{ sha: 'c1', subject: 'add x', fixShas: ['f1', 'f2'] }]), r.escapedCommits);
+    ok('topFiles', JSON.stringify(r.topFiles) === JSON.stringify([{ file: 'a.js', fixes: 2 }]), r.topFiles);
+}
+
+// CLI cases against scratch git repos with fixed commit dates.
+// Args: none. Returns: undefined.
+function testCli() {
+    console.log('cli');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ffix-'));
+    const env = { SDLC_REVIEW_CONFIG_USER: path.join(tmp, 'user.json') };
+    const cli = (repo, extra) => run('node', [CLI, '--repo', repo, '--now', String(NOW), ...extra], env, tmp);
+    const near = makeRepo(tmp, 5);
+    const far = makeRepo(tmp, 30);
+    const j1 = JSON.parse(cli(near, ['--json']).stdout);
+    ok('acceptance escaped 1 of 1', j1.escaped === 1 && j1.changeCommits === 1, j1);
+    ok('json carries config and sources', !!j1.config && !!j1.sources, Object.keys(j1));
+    const j2 = JSON.parse(cli(far, ['--json']).stdout);
+    ok('fix 30d after, window 14: escaped 0', j2.escaped === 0 && j2.changeCommits === 1, j2);
+    const j3 = JSON.parse(cli(far, ['--json', '--window-days', '60']).stdout);
+    ok('window 60: escaped 1', j3.escaped === 1, j3);
+    const notRepo = cli(tmp, []);
+    ok('not a repo exits 1 with one stderr line', notRepo.status === 1 && notRepo.stderr.trim().split('\n').length === 1, [notRepo.status, notRepo.stderr]);
+    ok('window 0 exits 2', cli(near, ['--window-days', '0']).status === 2);
+    ok('unknown flag exits 2', cli(near, ['--bogus']).status === 2);
+    const text = cli(near, []);
+    ok('text has caveat and exits 0', text.status === 0 && text.stdout.includes(CAVEAT), text.stdout);
+    ok('--hot-file-percent 0 exits 2', cli(near, ['--hot-file-percent', '0']).status === 2);
+    ok('--hot-file-percent 101 exits 2', cli(near, ['--hot-file-percent', '101']).status === 2);
+    const hotRepo = makeHotRepo(tmp);
+    const jh = JSON.parse(cli(hotRepo, ['--json']).stdout);
+    ok('scratch repo: VERSION listed under hotFiles', jh.hotFiles.some(h => h.file === 'VERSION'), jh.hotFiles);
+    const jf = JSON.parse(cli(hotRepo, ['--json', '--hot-file-percent', '100']).stdout);
+    ok('flag overrides config, source flag, nothing hot at 100', jf.sources.hotFilePercent === 'flag' && jf.config.hotFilePercent === 100 && jf.hotFiles.length === 0, jf);
+    ok('text has the hot files line', cli(hotRepo, []).stdout.includes('Ignored as hot files (in more than 30% of commits): VERSION (100%)'), cli(hotRepo, []).stdout);
+    fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+testLibTable();
+testCli();
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
