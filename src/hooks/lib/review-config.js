@@ -38,7 +38,7 @@ const DEFAULTS = {
     planReview: { source: 'opus', consistency: 'sonnet', cap: 2 },
     orchestrator: { bashNudge: 8 },
     branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 25000 },
-    followupFixes: { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|fixed|hotfix|bugfix|revert)\\b', hotFilePercent: 30 },
+    followupFixes: { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|hotfix|bugfix|revert)\\b', hotFilePercent: 30, fixExcludePattern: 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b' },
 };
 
 function isModel(v) { return typeof v === 'string' && MODELS.includes(v); }
@@ -399,8 +399,12 @@ function setMaxRounds(n) {
 }
 
 const FOLLOWUP_FIXES_SECTION = 'followupFixes';
-const FOLLOWUP_FIXES_KEYS = ['windowDays', 'lookbackDays', 'minSharedFiles', 'fixPattern', 'hotFilePercent'];
+const FOLLOWUP_FIXES_KEYS = ['windowDays', 'lookbackDays', 'minSharedFiles', 'fixPattern', 'hotFilePercent', 'fixExcludePattern'];
 const FOLLOWUP_FIXES_PATTERN_KEY = 'fixPattern';
+const FOLLOWUP_FIXES_EXCLUDE_KEY = 'fixExcludePattern';
+// Why a setFollowupFixes call failed: the caller's value or key, or the config file.
+const SET_KIND_VALUE = 'value';
+const SET_KIND_FILE = 'file';
 const FOLLOWUP_FIXES_PERCENT_KEY = 'hotFilePercent';
 const PERCENT_MAX = 100;
 const FOLLOWUP_FIXES_REGEX_FLAGS = 'i';
@@ -422,8 +426,15 @@ function isPercent(v) { return isSafePosInt(v) && v <= PERCENT_MAX; }
 //   v: any value.
 // Returns:
 //   true when v is a non-empty string that compiles as a case-insensitive RegExp.
-function isFixPattern(v) {
-    if (typeof v !== 'string' || v === '') return false;
+function isFixPattern(v) { return v !== '' && isExcludePattern(v); }
+
+// Args:
+//   v: any value.
+// Returns:
+//   true when v is a string, empty allowed, that compiles as a case-insensitive
+//   RegExp. The empty string means "exclude nothing".
+function isExcludePattern(v) {
+    if (typeof v !== 'string') return false;
     try {
         new RegExp(v, FOLLOWUP_FIXES_REGEX_FLAGS);
         return true;
@@ -439,6 +450,7 @@ const FOLLOWUP_FIXES_VALIDATORS = {
     minSharedFiles: isSafePosInt,
     [FOLLOWUP_FIXES_PATTERN_KEY]: isFixPattern,
     [FOLLOWUP_FIXES_PERCENT_KEY]: isPercent,
+    [FOLLOWUP_FIXES_EXCLUDE_KEY]: isExcludePattern,
 };
 
 // The followupFixes settings that apply in a repo, per key, and which file set
@@ -448,7 +460,8 @@ const FOLLOWUP_FIXES_VALIDATORS = {
 // Args:
 //   repoRoot: absolute path of the repo whose .claude/sdlc-review.json is read.
 // Returns:
-//   { windowDays, lookbackDays, minSharedFiles, fixPattern, hotFilePercent, sources, warnings }:
+//   { windowDays, lookbackDays, minSharedFiles, fixPattern, hotFilePercent, fixExcludePattern,
+//   sources, warnings }:
 //   sources maps each key to 'repo config', 'user config' or 'default'.
 function resolveFollowupFixes({ repoRoot } = {}) {
     const layers = loadLayers(repoRoot);
@@ -477,17 +490,25 @@ function resolveFollowupFixes({ repoRoot } = {}) {
 // Args:
 //   key: one of FOLLOWUP_FIXES_KEYS.
 //   rawValue: the value as text. Integer keys take digits only; fixPattern takes
-//     a string that compiles as a RegExp.
+//     a string that compiles as a RegExp; fixExcludePattern takes the same, and
+//     the empty string too.
 // Returns:
-//   { ok, path, error }: error is set only when ok is false.
+//   { ok, path, error, kind }: error and kind are set only when ok is false.
+//   kind is 'value' for a caller error (unknown key, bad value) and 'file' for
+//   a problem with the config file.
 function setFollowupFixes(key, rawValue) {
     const target = userConfigPath();
-    if (!FOLLOWUP_FIXES_KEYS.includes(key)) return { ok: false, path: target, error: `${JSON.stringify(key)} is not one of ${FOLLOWUP_FIXES_KEYS.join(', ')}` };
-    const isPattern = key === FOLLOWUP_FIXES_PATTERN_KEY;
-    const intRule = key === FOLLOWUP_FIXES_PERCENT_KEY ? `an integer from 1 to ${PERCENT_MAX}` : 'an integer >= 1';
-    const value = isPattern ? rawValue : (DIGITS_ONLY.test(rawValue || '') ? Number(rawValue) : NaN);
+    const refuse = (error, kind) => ({ ok: false, path: target, error, kind });
+    if (!FOLLOWUP_FIXES_KEYS.includes(key)) return refuse(`${JSON.stringify(key)} is not one of ${FOLLOWUP_FIXES_KEYS.join(', ')}`, SET_KIND_VALUE);
+    const isText = key === FOLLOWUP_FIXES_PATTERN_KEY || key === FOLLOWUP_FIXES_EXCLUDE_KEY;
+    const value = isText ? rawValue : (DIGITS_ONLY.test(rawValue || '') ? Number(rawValue) : NaN);
     if (!FOLLOWUP_FIXES_VALIDATORS[key](value)) {
-        return { ok: false, path: target, error: `${key} ${JSON.stringify(rawValue)} is not ${isPattern ? 'a non-empty regular expression' : intRule}` };
+        const rules = {
+            [FOLLOWUP_FIXES_PATTERN_KEY]: 'a non-empty regular expression',
+            [FOLLOWUP_FIXES_EXCLUDE_KEY]: 'a valid regular expression',
+            [FOLLOWUP_FIXES_PERCENT_KEY]: `an integer from 1 to ${PERCENT_MAX}`,
+        };
+        return refuse(`${key} ${JSON.stringify(rawValue)} is not ${rules[key] || 'an integer >= 1'}`, SET_KIND_VALUE);
     }
     let sectionError = null;
     const res = updateConfigFile(target, data => {
@@ -499,7 +520,8 @@ function setFollowupFixes(key, rawValue) {
         data[FOLLOWUP_FIXES_SECTION] = { ...(section || {}), [key]: value };
         return true;
     });
-    return sectionError ? { ok: false, path: target, error: sectionError } : res;
+    if (sectionError) return refuse(sectionError, SET_KIND_FILE);
+    return res.ok ? res : { ...res, kind: SET_KIND_FILE };
 }
 
-module.exports = { resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };
+module.exports = { SET_KIND_VALUE, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };

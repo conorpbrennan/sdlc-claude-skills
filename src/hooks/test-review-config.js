@@ -492,10 +492,11 @@ clearUserCfg();
 console.log('\nfollowupFixes resolve and set:');
 {
     const FF = 'followupFixes';
-    const DEFAULT_PATTERN = '\\b(fix|fixes|fixed|hotfix|bugfix|revert)\\b';
-    const defaults = { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: DEFAULT_PATTERN, hotFilePercent: 30 };
+    const DEFAULT_PATTERN = '\\b(fix|fixes|hotfix|bugfix|revert)\\b';
+    const DEFAULT_EXCLUDE = 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b';
+    const defaults = { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: DEFAULT_PATTERN, hotFilePercent: 30, fixExcludePattern: DEFAULT_EXCLUDE };
     const ffRepo = newRepo('ff');
-    const pick = res => ({ windowDays: res.windowDays, lookbackDays: res.lookbackDays, minSharedFiles: res.minSharedFiles, fixPattern: res.fixPattern, hotFilePercent: res.hotFilePercent });
+    const pick = res => ({ windowDays: res.windowDays, lookbackDays: res.lookbackDays, minSharedFiles: res.minSharedFiles, fixPattern: res.fixPattern, hotFilePercent: res.hotFilePercent, fixExcludePattern: res.fixExcludePattern });
     const readUser = () => JSON.parse(fs.readFileSync(userFile, 'utf-8'));
 
     clearUserCfg();
@@ -518,9 +519,19 @@ console.log('\nfollowupFixes resolve and set:');
     res = cfg.resolveFollowupFixes({ repoRoot: ffRepo });
     assert('followupFixes: hotFilePercent user value used', [res.hotFilePercent, res.sources.hotFilePercent], [50, 'user config']);
     writeRepoCfg(ffRepo, {});
+    writeUserCfg({ [FF]: { fixExcludePattern: 'wip' } });
+    res = cfg.resolveFollowupFixes({ repoRoot: ffRepo });
+    assert('followupFixes: fixExcludePattern user value used', [res.fixExcludePattern, res.sources.fixExcludePattern], ['wip', 'user config']);
+    writeRepoCfg(ffRepo, { [FF]: { fixExcludePattern: 'tmp' } });
+    res = cfg.resolveFollowupFixes({ repoRoot: ffRepo });
+    assert('followupFixes: fixExcludePattern repo beats user', [res.fixExcludePattern, res.sources.fixExcludePattern], ['tmp', 'repo config']);
+    writeRepoCfg(ffRepo, {});
+    writeUserCfg({ [FF]: { fixExcludePattern: '' } });
+    res = cfg.resolveFollowupFixes({ repoRoot: ffRepo });
+    assert('followupFixes: empty fixExcludePattern is valid and kept', [res.fixExcludePattern, res.sources.fixExcludePattern, res.warnings], ['', 'user config', []]);
 
     // Table: invalid stored value warns and falls to the default.
-    for (const [key, bad] of [['windowDays', 0], ['windowDays', 'x'], ['lookbackDays', 1.5], ['minSharedFiles', -1], ['fixPattern', '('], ['fixPattern', ''], ['hotFilePercent', 0], ['hotFilePercent', 101], ['hotFilePercent', 'abc']]) {
+    for (const [key, bad] of [['windowDays', 0], ['windowDays', 'x'], ['lookbackDays', 1.5], ['minSharedFiles', -1], ['fixPattern', '('], ['fixPattern', ''], ['fixExcludePattern', '('], ['fixExcludePattern', 5], ['hotFilePercent', 0], ['hotFilePercent', 101], ['hotFilePercent', 'abc']]) {
         writeUserCfg({ [FF]: { [key]: bad } });
         res = cfg.resolveFollowupFixes({ repoRoot: ffRepo });
         assert(`followupFixes: invalid ${key} ${JSON.stringify(bad)} warns and defaults`,
@@ -531,22 +542,23 @@ console.log('\nfollowupFixes resolve and set:');
     const existing = { maxRounds: 3, [FF]: { lookbackDays: 30 } };
     for (const [key, raw, ok] of [
         ['windowDays', '7', true], ['windowDays', '0', false], ['windowDays', '7.5', false],
-        ['windowDays', 'abc', false], ['fixPattern', '(', false], ['fixPattern', 'oops', true], ['nokey', '1', false],
+        ['windowDays', 'abc', false], ['fixPattern', '(', false], ['fixPattern', 'oops', true], ['fixPattern', '', false], ['fixExcludePattern', '(', false], ['fixExcludePattern', '', true], ['fixExcludePattern', 'wip', true], ['nokey', '1', false],
         ['hotFilePercent', '50', true], ['hotFilePercent', '100', true], ['hotFilePercent', '0', false], ['hotFilePercent', '101', false], ['hotFilePercent', 'abc', false]]) {
         writeUserCfg(existing);
         const before = fs.readFileSync(userFile, 'utf-8');
         const out = cfg.setFollowupFixes(key, raw);
         const after = fs.readFileSync(userFile, 'utf-8');
         assert(`followupFixes set ${key} ${JSON.stringify(raw)}: ok=${ok}`, [out.ok, ok ? undefined : out.error !== undefined, ok ? undefined : after === before], [ok, ok ? undefined : true, ok ? undefined : true]);
-        if (!ok && key === 'hotFilePercent') assert(`followupFixes set ${key} ${JSON.stringify(raw)}: error matches the CLI exit-2 pattern`, /is not (one of|an integer|a non-empty)/.test(out.error), true);
+        if (!ok) assert(`followupFixes set ${key} ${JSON.stringify(raw)}: refusal is kind value`, out.kind, 'value');
         if (ok) {
-            const want = key === 'fixPattern' ? raw : Number(raw);
+            const want = key === 'fixPattern' || key === 'fixExcludePattern' ? raw : Number(raw);
             assert(`followupFixes set ${key}: written, other keys kept`, [readUser()[FF][key], readUser().maxRounds, readUser()[FF].lookbackDays], [want, 3, 30]);
         }
     }
     writeUserCfg({ [FF]: 'nope' });
     let out = cfg.setFollowupFixes('windowDays', '7');
     assert('followupFixes set: non-object section refused, file untouched', [out.ok, readUser()[FF]], [false, 'nope']);
+    assert('followupFixes set: non-object section is kind file', out.kind, 'file');
     clearUserCfg();
 }
 

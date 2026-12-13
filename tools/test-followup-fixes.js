@@ -13,8 +13,11 @@ const { analyze } = require('./lib/followup-fixes.js');
 const CLI = path.join(__dirname, 'followup-fixes.js');
 const DAY = 86400;
 const NOW = 1800000000;
-const CAVEAT = 'Heuristic: fix commits are found by subject pattern and linked by shared files; tune fixPattern, windowDays, minSharedFiles and hotFilePercent with /sdlc:followup-fixes set.';
-const CFG = { now: NOW, windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|fixed|hotfix|bugfix|revert)\\b', hotFilePercent: 30 };
+const CAVEAT = 'Heuristic: fix commits are found by subject pattern. An escape links a fix to the last commit that touched each of its files; gate fixes (fixExcludePattern) are excluded from the first rate; tune fixPattern, fixExcludePattern, windowDays, minSharedFiles and hotFilePercent with /sdlc:followup-fixes set.';
+const FIX_PATTERN = '\\b(fix|fixes|hotfix|bugfix|revert)\\b';
+const EXCLUDE_PATTERN = 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b';
+const CFG = { now: NOW, windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: FIX_PATTERN, hotFilePercent: 30, fixExcludePattern: EXCLUDE_PATTERN };
+const SHA_KEY = 'escapedShas';
 const GIT = 'git';
 const HOT_REPO_COMMITS = 22;
 let passed = 0;
@@ -58,6 +61,22 @@ function makeRepo(tmp, fixAfterDays) {
     const t0 = NOW - 85 * DAY;
     commitAt('add a', t0);
     commitAt('fix a', t0 + fixAfterDays * DAY);
+    return repo;
+}
+
+// Makes a scratch repo with one commit per row, each rewriting the row's file.
+// Args: tmp (string, parent directory), rows ([subject, file, daysAgo][], oldest first).
+// Returns: the repo path (string).
+function makeSeqRepo(tmp, rows) {
+    const repo = fs.mkdtempSync(path.join(tmp, 'seq-'));
+    run(GIT, ['init', '-q'], {}, repo);
+    rows.forEach(([subject, file, daysAgo], i) => {
+        fs.writeFileSync(path.join(repo, file), `${i}\n`);
+        const stamp = `${NOW - daysAgo * DAY} +0000`;
+        const env = { GIT_AUTHOR_DATE: stamp, GIT_COMMITTER_DATE: stamp, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+        run(GIT, ['add', file], env, repo);
+        run(GIT, ['commit', '-q', '-m', subject], env, repo);
+    });
     return repo;
 }
 
@@ -107,16 +126,25 @@ function testLibTable() {
         ['a same file in window', [c('c1', 40, 'add x', ['a.js']), c('f1', 35, 'fix x', ['a.js'])], {}, { changeCommits: 1, escaped: 1, unattributedFixes: 0 }],
         ['b fix outside window', [c('c1', 40, 'add x', ['a.js']), c('f1', 20, 'fix x', ['a.js'])], {}, { changeCommits: 1, escaped: 0, unattributedFixes: 1 }],
         ['c different file', [c('c1', 40, 'add x', ['a.js']), c('f1', 35, 'fix y', ['b.js'])], {}, { changeCommits: 1, escaped: 0, unattributedFixes: 1 }],
-        ['d only features and md overlap', [c('c1', 40, 'add x', ['features/x.md', 'README.md']), c('f1', 35, 'fix x', ['features/x.md', 'README.md'])], {}, { changeCommits: 1, escaped: 0, unattributedFixes: 1 }],
+        // d: a fix with no counted file is no longer a fix, so it is not unattributed either (reported as non-code).
+        ['d only features and md overlap', [c('c1', 40, 'add x', ['features/x.md', 'README.md']), c('f1', 35, 'fix x', ['features/x.md', 'README.md'])], {}, { changeCommits: 1, escaped: 0, fixCommits: 0, unattributedFixes: 0, nonCodeFixCommits: 1 }],
         ['e minSharedFiles 2 with one shared', [c('c1', 40, 'add x', ['a.js', 'b.js']), c('f1', 35, 'fix x', ['a.js'])], { minSharedFiles: 2 }, { changeCommits: 1, escaped: 0 }],
         ['f young change left out', [c('c1', 5, 'add x', ['a.js']), c('f1', 2, 'fix x', ['a.js'])], {}, { changeCommits: 0, escaped: 0 }],
         ['g no change commits', [c('f1', 35, 'fix x', ['a.js'])], {}, { changeCommits: 0, rate: null, fixCommits: 1 }],
-        ['h two fixes one change', [c('c1', 40, 'add x', ['a.js']), c('f1', 38, 'fix x', ['a.js']), c('f2', 36, 'Fixed x again', ['a.js'])], {}, { changeCommits: 1, escaped: 1, rate: 1 }],
+        ['h two fixes one change', [c('c1', 40, 'add x', ['a.js']), c('f1', 38, 'fix x', ['a.js']), c('f2', 36, 'Fix x again', ['a.js'])], {}, { changeCommits: 1, escaped: 1, rate: 1 }],
+        // h: 'Fixed' left the default fixPattern, so the second subject now reads 'Fix'.
+        ['i last toucher only: c1, c2, fix on a.js', [c('c1', 40, 'add x', ['a.js']), c('c2', 38, 'add y', ['a.js']), c('f1', 35, 'fix x', ['a.js'])], {}, { changeCommits: 2, escaped: 1, [SHA_KEY]: ['c2'] }],
+        ['j last toucher outside the window: neither escapes', [c('c1', 40, 'add x', ['a.js']), c('c2', 30, 'add y', ['a.js']), c('f1', 15, 'fix x', ['a.js'])], {}, { changeCommits: 2, escaped: 0, unattributedFixes: 1 }],
+        ['k minSharedFiles 2: one commit last-touched both files', [c('c1', 40, 'add x', ['a.js', 'b.js']), c('f1', 35, 'fix x', ['a.js', 'b.js'])], { minSharedFiles: 2 }, { escaped: 1, [SHA_KEY]: ['c1'] }],
+        ['l minSharedFiles 2: last touchers differ per file', [c('c1', 40, 'add x', ['a.js', 'b.js']), c('c2', 38, 'add y', ['a.js']), c('f1', 35, 'fix x', ['a.js', 'b.js'])], { minSharedFiles: 2 }, { escaped: 0, unattributedFixes: 1 }],
+        ['m gate fix: Sonar subject', [c('c1', 40, 'add x', ['a.js']), c('f1', 35, 'Sonar fixes: a', ['a.js'])], {}, { fixCommits: 0, gateFixCommits: 1, escaped: 0, escapedWithGateFixes: 1, rate: 0, rateWithGateFixes: 1, unattributedFixes: 0 }],
+        ['n empty fixExcludePattern: same fix is an escape', [c('c1', 40, 'add x', ['a.js']), c('f1', 35, 'Sonar fixes: a', ['a.js'])], { fixExcludePattern: '' }, { fixCommits: 1, gateFixCommits: 0, escaped: 1, escapedWithGateFixes: 1, rate: 1 }],
+        ['o non-code fix: features record only', [c('c1', 40, 'add x', ['a.js']), c('f1', 35, 'fix notes', ['features/x.md'])], {}, { fixCommits: 0, nonCodeFixCommits: 1, escaped: 0, unattributedFixes: 0 }],
     ];
     for (const [name, commits, over, want] of cases) {
         const r = analyze(commits, { ...CFG, ...over });
         const got = {};
-        for (const k of Object.keys(want)) got[k] = r[k];
+        for (const k of Object.keys(want)) got[k] = k === SHA_KEY ? r.escapedCommits.map(e => e.sha) : r[k];
         ok(name, JSON.stringify(got) === JSON.stringify(want), { got, want });
     }
     // Hot-file table: [name, commits, hotFilePercent, escaped shas, hotFiles].
@@ -165,6 +193,16 @@ function testCli() {
     ok('text has caveat and exits 0', text.status === 0 && text.stdout.includes(CAVEAT), text.stdout);
     ok('--hot-file-percent 0 exits 2', cli(near, ['--hot-file-percent', '0']).status === 2);
     ok('--hot-file-percent 101 exits 2', cli(near, ['--hot-file-percent', '101']).status === 2);
+    ok('text has both rate lines, gate and non-code counts', ['rate: 100.0% (gate fixes excluded)', 'rate with gate fixes: 100.0%', 'gate fixes: 0', 'non-code fixes: 0'].every(l => text.stdout.includes(l)), text.stdout);
+    // Acceptance (a)-(c): scratch repos built from [subject, file, daysAgo] rows.
+    const seq = rows => makeSeqRepo(tmp, rows);
+    const ja = JSON.parse(cli(seq([['add 1', 'a.txt', 40], ['add 2', 'a.txt', 38], ['fix: a', 'a.txt', 35]]), ['--json']).stdout);
+    ok('acceptance a: only the last toucher escapes', ja.escapedCommits.length === 1 && ja.escapedCommits[0].subject === 'add 2', ja.escapedCommits);
+    const jb = JSON.parse(cli(seq([['add 1', 'a.txt', 40], ['Sonar fixes: a', 'a.txt', 35]]), ['--json']).stdout);
+    ok('acceptance b: Sonar fix is a gate fix, rate below rateWithGateFixes', jb.gateFixCommits === 1 && jb.fixCommits === 0 && jb.rate < jb.rateWithGateFixes, jb);
+    const jc = JSON.parse(cli(seq([['add 1', 'a.txt', 40], ['Render the help at a fixed width', 'a.txt', 35]]), ['--json']).stdout);
+    const jd = JSON.parse(cli(seq([['add 1', 'a.txt', 40], ['fix: a', 'a.txt', 35]]), ['--json']).stdout);
+    ok('acceptance c: "fixed" is not a fix by default, "fix: a" is', jc.fixCommits === 0 && jd.fixCommits === 1, [jc.fixCommits, jd.fixCommits]);
     const hotRepo = makeHotRepo(tmp);
     const jh = JSON.parse(cli(hotRepo, ['--json']).stdout);
     ok('scratch repo: VERSION listed under hotFiles', jh.hotFiles.some(h => h.file === 'VERSION'), jh.hotFiles);

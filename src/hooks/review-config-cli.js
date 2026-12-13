@@ -7,7 +7,8 @@
 //   node review-config-cli.js main-model show [--repo <path>] | set <haiku|sonnet|opus> | off
 //   node review-config-cli.js max-rounds show | set <n> [--repo <path>]
 //   node review-config-cli.js followup-fixes show [--repo <path>] | set <key> <value>
-//       key: windowDays, lookbackDays, minSharedFiles (integers >= 1) or fixPattern (a regex)
+//       key: windowDays, lookbackDays, minSharedFiles (integers >= 1), hotFilePercent (1 to 100),
+//       fixPattern (a regex) or fixExcludePattern (a regex; "" excludes nothing)
 //
 // Prints one JSON line. The repo defaults to the git toplevel of the cwd and
 // the staged paths come from `git diff --cached`. A git failure does not stop
@@ -17,13 +18,11 @@
 const path = require('path');
 const { gitRead, locateRepo, splitNul } = require('./lib/git-read.js');
 const { stepState } = require('./lib/steps.js');
-const { resolveReview, resolvePlanReview, resolveBranchReview, resolveMainModel, setMainModel, resolveMaxRounds, setMaxRounds, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, repoConfigPath, MAIN_MODEL_OFF } = require('./lib/review-config.js');
+const { resolveReview, resolvePlanReview, resolveBranchReview, resolveMainModel, setMainModel, resolveMaxRounds, setMaxRounds, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, SET_KIND_VALUE, repoConfigPath, MAIN_MODEL_OFF } = require('./lib/review-config.js');
 
 const SHOW = 'show';
 const SET = 'set';
 const REPO_SOURCE = 'repo config';
-// setFollowupFixes errors that are the caller's fault (exit 2), not the file's (exit 1).
-const IS_VALUE_ERROR = /is not (one of|an integer|a non-empty)/;
 
 // A flag with no value (last on the line, or followed by another flag) is a
 // usage error, reported through `error`.
@@ -115,7 +114,7 @@ function followupFixesCmd(argv, repoRoot) {
     const res = setFollowupFixes(key, value);
     if (!res.ok) {
         console.error(`${res.path}: ${res.error}`);
-        return IS_VALUE_ERROR.test(res.error) ? 2 : 1;
+        return res.kind === SET_KIND_VALUE ? 2 : 1;
     }
     const now = resolveFollowupFixes({ repoRoot });
     if (now.sources[key] === REPO_SOURCE) {

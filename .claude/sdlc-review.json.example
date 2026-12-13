@@ -8,7 +8,7 @@
   "planReview": { "source": "opus", "consistency": "sonnet", "cap": 2 },
   "branchReview": { "model": "opus", "maxRounds": 2, "maxChangedLines": 25000 },
   "orchestrator": { "bashNudge": 8 },
-  "followupFixes": { "windowDays": 14, "lookbackDays": 90, "minSharedFiles": 1, "fixPattern": "\\b(fix|fixes|fixed|hotfix|bugfix|revert)\\b", "hotFilePercent": 30 },
+  "followupFixes": { "windowDays": 14, "lookbackDays": 90, "minSharedFiles": 1, "fixPattern": "\\b(fix|fixes|hotfix|bugfix|revert)\\b", "hotFilePercent": 30, "fixExcludePattern": "sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b" },
   "steps": { "hygiene": true, "orchestration": { "enabled": true, "read-trim": true } },
   "rules": [
     { "paths": ["src/hooks/**"], "round2": "opus" },

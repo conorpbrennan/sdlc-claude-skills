@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Followup-fix report: how often a commit was followed by a fix commit on the
-// same files inside a window. It measures how often the gates (tests, review,
+// same files inside a window (a fix is linked to the last commit that touched each file). It measures how often the gates (tests, review,
 // Sonar) missed something. Heuristic: fix commits are found by subject pattern.
 //
 //   node tools/followup-fixes.js [--repo <path>] [--json] [--now <epoch>]
@@ -37,7 +37,7 @@ const KEY_LOOKBACK = 'lookbackDays';
 const KEY_HOT = 'hotFilePercent';
 const HOT_MAX = 100;
 const VALUE_FLAGS = [FLAG_REPO, FLAG_NOW, FLAG_WINDOW, FLAG_LOOKBACK, FLAG_HOT];
-const CAVEAT = 'Heuristic: fix commits are found by subject pattern and linked by shared files; tune fixPattern, windowDays, minSharedFiles and hotFilePercent with /sdlc:followup-fixes set.';
+const CAVEAT = 'Heuristic: fix commits are found by subject pattern. An escape links a fix to the last commit that touched each of its files; gate fixes (fixExcludePattern) are excluded from the first rate; tune fixPattern, fixExcludePattern, windowDays, minSharedFiles and hotFilePercent with /sdlc:followup-fixes set.';
 const PERCENT = 100;
 const NONE = '(none)';
 
@@ -97,12 +97,16 @@ function git(args) {
 function formatText(result, config, sources) {
     const lines = ['Config:'];
     for (const key of FOLLOWUP_FIXES_KEYS) lines.push(`  ${key}: ${config[key]} (${sources[key]})`);
-    const pct = result.rate === null ? 'n/a' : `${(result.rate * PERCENT).toFixed(1)}%`;
+    const asPercent = rate => (rate === null ? 'n/a' : `${(rate * PERCENT).toFixed(1)}%`);
     lines.push('',
         `change commits: ${result.changeCommits}`,
         `escaped: ${result.escaped}`,
-        `rate: ${pct}`,
+        `rate: ${asPercent(result.rate)} (gate fixes excluded)`,
+        `escaped with gate fixes: ${result.escapedWithGateFixes}`,
+        `rate with gate fixes: ${asPercent(result.rateWithGateFixes)}`,
         `fix commits: ${result.fixCommits}`,
+        `gate fixes: ${result.gateFixCommits}`,
+        `non-code fixes: ${result.nonCodeFixCommits}`,
         `unattributed fixes: ${result.unattributedFixes}`,
         '', 'Top files touched by fix commits:');
     if (!result.topFiles.length) lines.push(`  ${NONE}`);

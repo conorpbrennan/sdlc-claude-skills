@@ -14,7 +14,7 @@ const SET = 'set';
 const EXIT_OK = 0;
 const EXIT_FAIL = 1;
 const EXIT_USAGE = 2;
-const KEYS = ['windowDays', 'lookbackDays', 'minSharedFiles', 'fixPattern', 'hotFilePercent'];
+const KEYS = ['windowDays', 'lookbackDays', 'minSharedFiles', 'fixPattern', 'hotFilePercent', 'fixExcludePattern'];
 const USER_SOURCE = 'user config';
 const DEFAULT_SOURCE = 'default';
 
@@ -61,15 +61,32 @@ assert('show after set reports 7 from user config', [shown.windowDays, shown.sou
 
 // Table: every rejected set exits 2 and leaves the file byte for byte unchanged.
 const before = fs.readFileSync(userFile, 'utf-8');
-for (const args of [[SET, 'windowDays', '0'], [SET, 'hotFilePercent', '101'], [SET, 'hotFilePercent', '0'], [SET, 'fixPattern', '('], [SET, 'nokey', '1'], [SET, 'windowDays'], ['bogus']]) {
+for (const args of [[SET, 'windowDays', '0'], [SET, 'hotFilePercent', '101'], [SET, 'hotFilePercent', '0'], [SET, 'fixPattern', '('], [SET, 'fixExcludePattern', '('], [SET, 'nokey', '1'], [SET, 'windowDays'], ['bogus']]) {
     r = run(args);
     assert(`${args.join(' ')} exits 2, file unchanged`, [r.status, fs.readFileSync(userFile, 'utf-8') === before], [EXIT_USAGE, true]);
 }
+
+// An empty value is valid for fixExcludePattern: it means exclude nothing.
+r = run([SET, 'fixExcludePattern', '']);
+shown = JSON.parse(run([SHOW]).stdout);
+assert('set fixExcludePattern "" exits 0 and show reports it empty from user config', [r.status, shown.fixExcludePattern, shown.sources.fixExcludePattern], [EXIT_OK, '', USER_SOURCE]);
 
 // A file that cannot be safely written exits 1.
 fs.writeFileSync(userFile, '{nope');
 r = run([SET, 'windowDays', '5']);
 assert('set against a malformed file exits 1, file untouched', [r.status, fs.readFileSync(userFile, 'utf-8')], [EXIT_FAIL, '{nope']);
+
+// A symlinked user file and a non-object section are file problems: exit 1.
+const linkTarget = path.join(sb, 'target.json');
+fs.writeFileSync(linkTarget, '{}');
+fs.rmSync(userFile);
+fs.symlinkSync(linkTarget, userFile);
+r = run([SET, 'windowDays', '5']);
+assert('set against a symlinked user file exits 1, target untouched', [r.status, fs.readFileSync(linkTarget, 'utf-8')], [EXIT_FAIL, '{}']);
+fs.rmSync(userFile);
+fs.writeFileSync(userFile, JSON.stringify({ followupFixes: 'nope' }));
+r = run([SET, 'windowDays', '5']);
+assert('set against a non-object followupFixes exits 1', r.status, EXIT_FAIL);
 
 // A repo value for the same key wins; set says so on stderr.
 fs.writeFileSync(userFile, '{}');

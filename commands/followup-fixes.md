@@ -4,7 +4,7 @@ argument-hint: [report|show|set <key> <value>] [--json] [--repo <path>]
 ---
 
 <objective>
-Measure how often the gates (tests, review, Sonar) miss something. The tool counts change commits that a fix commit followed on the same files within a window, and reports the share. The numbers are a heuristic: fix commits are found by subject pattern and linked by shared files.
+Measure how often the gates (tests, review, Sonar) miss something. The tool counts change commits that a fix commit followed on the same files within a window, and reports the share. A fix is linked to the last commit that touched each of its files, not to every earlier commit on those files. The headline rate leaves out gate fixes (Sonar, Gitar and review findings: the gates working, not defects that got past them); a second rate includes them. The numbers are a heuristic: fix commits are found by subject pattern.
 </objective>
 
 <arguments>
@@ -12,7 +12,7 @@ Parse `$ARGUMENTS`:
 
 - empty or `report` - run the tool and summarise it. `--json` and `--repo <path>` pass through to the tool.
 - `show` - print the config and where each value comes from.
-- `set <key> <value>` - set one key in the user `sdlc-review.json`. Keys: `windowDays`, `lookbackDays`, `minSharedFiles` (whole numbers of 1 or more), `hotFilePercent` (1 to 100, default 30: a file in more than this share of the commits is ignored when linking a fix to a change, so version files and lockfiles do not link everything) and `fixPattern` (a regex, matched case-insensitively against commit subjects).
+- `set <key> <value>` - set one key in the user `sdlc-review.json`. Keys: `windowDays`, `lookbackDays`, `minSharedFiles` (whole numbers of 1 or more), `hotFilePercent` (1 to 100, default 30: a file in more than this share of the commits is ignored when linking a fix to a change, so version files and lockfiles do not link everything) `fixPattern` and `fixExcludePattern` (regexes, matched case-insensitively against commit subjects; a fix whose subject matches `fixExcludePattern` is a gate fix; empty excludes nothing).
 - anything else - say the accepted forms and stop.
 </arguments>
 
@@ -34,7 +34,7 @@ Parse `$ARGUMENTS`:
 </steps>
 
 <output>
-For `report`, lead with the rate: "N of M change commits (X%) were followed by a fix on the same files within W days." Then, in short plain sentences: fix commits and how many were unattributed, the top files touched by fixes, and the escaped commits worth a look. State that the numbers are a heuristic and name the knobs: `fixPattern`, `windowDays`, `minSharedFiles`. If the rate is n/a, say no change commit is old enough to have had a full window. Do not pad.
+For `report`, lead with the rate: "N of M change commits (X%) were followed by a fix on the same files within W days, gate fixes excluded." Then give the rate with gate fixes. Then, in short plain sentences: fix commits, gate fixes, non-code fixes and how many fixes were unattributed, the top files touched by fixes, and the escaped commits worth a look. State that the numbers are a heuristic and name the knobs: `fixPattern`, `fixExcludePattern`, `windowDays`, `minSharedFiles`. If the rate is n/a, say no change commit is old enough to have had a full window. Do not pad.
 </output>
 
 <constraints>
