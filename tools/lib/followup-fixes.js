@@ -11,6 +11,10 @@ const PERCENT = 100;
 const PERCENT_DECIMALS = 10;
 // Below this many commits a per-file percentage is noise, so no file is hot.
 const MIN_COMMITS_FOR_HOT = 20;
+const CLASS_GATE = 'gate';
+const CLASS_FIX = 'fix';
+const CLASS_CHANGE = 'change';
+const CLASS_NON_CODE = 'nonCode';
 
 // True when a path is a feature record or a doc. Those change on nearly every
 // commit and would link unrelated commits, so they never count as overlap.
@@ -94,6 +98,47 @@ function linkedChanges(fix, fileSets, byFile, windowSec, minSharedFiles) {
     return [...tally].filter(([, n]) => n >= minSharedFiles).map(([sha]) => sha);
 }
 
+// Splits commits into the classes analyze counts. A fix-pattern commit with no
+// counted file is nonCode; one whose subject matches the exclude pattern is a
+// gate fix; any other fix-pattern commit is a fix; the rest are changes.
+// Args: sorted ([{ sha, subject }]), fileSets (Map sha -> Set of counted files),
+//   pattern (RegExp), exclude (RegExp or null).
+// Returns: Map sha -> 'gate' | 'fix' | 'change' | 'nonCode'.
+function classifyCommits(sorted, fileSets, pattern, exclude) {
+    const out = new Map();
+    for (const k of sorted) {
+        let cls = CLASS_CHANGE;
+        if (pattern.test(k.subject)) {
+            if (!fileSets.get(k.sha).size) cls = CLASS_NON_CODE;
+            else cls = exclude !== null && exclude.test(k.subject) ? CLASS_GATE : CLASS_FIX;
+        }
+        out.set(k.sha, cls);
+    }
+    return out;
+}
+
+// Compiles the patterns, sorts the commits and finds the counted files of each.
+// Args: commits (as for analyze), opts (as for analyze).
+// Returns: { pattern, exclude, sorted, hotFiles, fileSets }: the two RegExps (exclude may be
+//   null), commits ascending by ts, the hot files, and Map sha -> Set of counted files.
+function prepare(commits, opts) {
+    const pattern = new RegExp(opts.fixPattern, REGEX_FLAGS);
+    const exclude = opts.fixExcludePattern ? new RegExp(opts.fixExcludePattern, REGEX_FLAGS) : null;
+    const sorted = [...commits].sort((x, y) => x.ts - y.ts);
+    const hotFiles = findHotFiles(sorted, opts.hotFilePercent);
+    const hot = new Set(hotFiles.map(h => h.file));
+    const fileSets = new Map(sorted.map(k => [k.sha, countedFiles(k, hot)]));
+    return { pattern, exclude, sorted, hotFiles, fileSets };
+}
+
+// Classifies every commit by the same rules analyze counts with.
+// Args: commits ([{ sha, ts, subject, files }]), opts (fixPattern, fixExcludePattern, hotFilePercent as for analyze).
+// Returns: Map sha -> 'gate' | 'fix' | 'change' | 'nonCode'.
+function classify(commits, opts) {
+    const { pattern, exclude, sorted, fileSets } = prepare(commits, opts);
+    return classifyCommits(sorted, fileSets, pattern, exclude);
+}
+
 // Finds change commits that a later fix commit repaired, linking a fix to the
 // last commit that touched each of its files.
 //
@@ -118,21 +163,16 @@ function linkedChanges(fix, fileSets, byFile, windowSec, minSharedFiles) {
 //     topFiles: [{ file, fixes }] the 10 files touched by most non-gate code fixes, ties by name,
 //     escapedCommits: [{ sha, subject, fixShas }] the commits behind `escaped` }.
 function analyze(commits, opts) {
-    const { now, windowDays, lookbackDays, minSharedFiles, fixPattern, fixExcludePattern, hotFilePercent } = opts;
-    const pattern = new RegExp(fixPattern, REGEX_FLAGS);
-    const exclude = fixExcludePattern ? new RegExp(fixExcludePattern, REGEX_FLAGS) : null;
+    const { now, windowDays, lookbackDays, minSharedFiles } = opts;
+    const { pattern, exclude, sorted, hotFiles, fileSets } = prepare(commits, opts);
     const windowSec = windowDays * SECONDS_PER_DAY;
     const lookbackStart = now - lookbackDays * SECONDS_PER_DAY;
-    const sorted = [...commits].sort((x, y) => x.ts - y.ts);
-    const fixPatternHits = sorted.filter(k => pattern.test(k.subject));
-    const changes = sorted.filter(k => !pattern.test(k.subject));
-    const hotFiles = findHotFiles(sorted, hotFilePercent);
-    const hot = new Set(hotFiles.map(h => h.file));
-    const fileSets = new Map(sorted.map(k => [k.sha, countedFiles(k, hot)]));
+    const classes = classifyCommits(sorted, fileSets, pattern, exclude);
+    const changes = sorted.filter(k => classes.get(k.sha) === CLASS_CHANGE);
     const byFile = indexByFile(changes, fileSets);
 
-    const codeFixes = fixPatternHits.filter(k => fileSets.get(k.sha).size > 0);
-    const isGate = k => exclude !== null && exclude.test(k.subject);
+    const codeFixes = sorted.filter(k => classes.get(k.sha) === CLASS_FIX || classes.get(k.sha) === CLASS_GATE);
+    const isGate = k => classes.get(k.sha) === CLASS_GATE;
     const counted = changes.filter(k => k.ts >= lookbackStart && now - k.ts >= windowSec);
     const countedShas = new Set(counted.map(k => k.sha));
     const links = new Map(codeFixes.map(f => [f.sha, linkedChanges(f, fileSets, byFile, windowSec, minSharedFiles)]));
@@ -174,7 +214,7 @@ function analyze(commits, opts) {
         rateWithGateFixes: share(escapedWithGateFixes),
         fixCommits: recentPlain.length,
         gateFixCommits: codeFixes.filter(k => k.ts >= lookbackStart && isGate(k)).length,
-        nonCodeFixCommits: fixPatternHits.filter(k => k.ts >= lookbackStart && !fileSets.get(k.sha).size).length,
+        nonCodeFixCommits: sorted.filter(k => k.ts >= lookbackStart && classes.get(k.sha) === CLASS_NON_CODE).length,
         unattributedFixes: unattributed.length,
         hotFiles,
         topFiles,
@@ -182,4 +222,27 @@ function analyze(commits, opts) {
     };
 }
 
-module.exports = { analyze, isIgnoredFile };
+// Summarises the merged PRs by what their commits were.
+// Args: input ({ prs: [{ sha, ts, subject, commitShas: string[] }],
+//   commitClass: Map sha -> 'gate' | 'fix' | 'change' | 'nonCode' }). A PR commit
+//   missing from commitClass (older than the fetch window) is skipped.
+// Returns: { merged: PRs in the list,
+//   withGateFix: PRs with at least one gate fix commit,
+//   withFix: PRs with at least one non-gate code fix (a defect fixed before merge),
+//   gateFixCommits: gate fix commits across all PRs,
+//   gateFixesPerPr: gateFixCommits / withGateFix, or null when withGateFix is 0 }.
+function summarisePrs({ prs, commitClass }) {
+    let withGateFix = 0;
+    let withFix = 0;
+    let gateFixCommits = 0;
+    for (const pr of prs) {
+        const classes = pr.commitShas.map(sha => commitClass.get(sha)).filter(cls => cls !== undefined);
+        const gates = classes.filter(cls => cls === CLASS_GATE).length;
+        if (gates > 0) withGateFix += 1;
+        if (classes.includes(CLASS_FIX)) withFix += 1;
+        gateFixCommits += gates;
+    }
+    return { merged: prs.length, withGateFix, withFix, gateFixCommits, gateFixesPerPr: withGateFix ? gateFixCommits / withGateFix : null };
+}
+
+module.exports = { analyze, classify, summarisePrs, isIgnoredFile };

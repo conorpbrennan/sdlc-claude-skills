@@ -1,6 +1,6 @@
 ---
 description: Followup-fix rate - how often a commit was followed by a fix commit on the same files, a measure of what the gates missed
-argument-hint: [report|show|set <key> <value>] [--json] [--repo <path>]
+argument-hint: [report|show|set <key> <value>] [--json] [--repo <path>] [--rev <ref>]
 ---
 
 <objective>
@@ -10,7 +10,7 @@ Measure how often the gates (tests, review, Sonar) miss something. The tool coun
 <arguments>
 Parse `$ARGUMENTS`:
 
-- empty or `report` - run the tool and summarise it. `--json` and `--repo <path>` pass through to the tool.
+- empty or `report` - run the tool and summarise it. `--json`, `--repo <path>` and `--rev <ref>` pass through to the tool. `--rev <ref>` measures another branch or ref instead of the checked-out HEAD; use it when HEAD is a stale branch. The tool also prints a PR block, which counts merge-commit PRs only: squash merges are not grouped.
 - `show` - print the config and where each value comes from.
 - `set <key> <value>` - set one key in the user `sdlc-review.json`. Keys: `windowDays`, `lookbackDays`, `minSharedFiles` (whole numbers of 1 or more), `hotFilePercent` (1 to 100, default 30: a file in more than this share of the commits is ignored when linking a fix to a change, so version files and lockfiles do not link everything) `fixPattern` and `fixExcludePattern` (regexes, matched case-insensitively against commit subjects; a fix whose subject matches `fixExcludePattern` is a gate fix; empty excludes nothing).
 - anything else - say the accepted forms and stop.
@@ -27,7 +27,7 @@ Parse `$ARGUMENTS`:
      `ls -t ~/.claude/plugins/cache/*/sdlc/*/tools/followup-fixes.js | head -1`;
    - otherwise tell the user to install or update the `sdlc` plugin from the
      `sdlc-claude-skills` marketplace, and stop.
-   Run `node <resolved path> [--repo <path>] [--json]`. It has no dependencies.
+   Run `node <resolved path> [--repo <path>] [--json] [--rev <ref>]`. It has no dependencies.
 2. `show`: run `node <plugin>/src/hooks/review-config-cli.js followup-fixes show`. Print each key, its value and its `source` (`repo config`, `user config` or `default`), and any warnings.
 3. `set <key> <value>`: run `node <plugin>/src/hooks/review-config-cli.js followup-fixes set <key> <value>`. Tell the owner the new value in one line. If a repo file `<repo>/.claude/sdlc-review.json` sets the same key, warn that the repo file wins in that repo.
 4. If a config command exits 2, relay its one-line error and say nothing was written. If the tool exits non-zero, show its one-line error and stop.

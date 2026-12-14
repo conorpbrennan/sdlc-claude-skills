@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { analyze } = require('./lib/followup-fixes.js');
+const { analyze, classify, summarisePrs } = require('./lib/followup-fixes.js');
 
 const CLI = path.join(__dirname, 'followup-fixes.js');
 const DAY = 86400;
@@ -20,6 +20,8 @@ const CFG = { now: NOW, windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fix
 const SHA_KEY = 'escapedShas';
 const GIT = 'git';
 const HOT_REPO_COMMITS = 22;
+const MAIN = 'main';
+const GIT_IDENT = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 let passed = 0;
 let failed = 0;
 
@@ -61,6 +63,28 @@ function makeRepo(tmp, fixAfterDays) {
     const t0 = NOW - 85 * DAY;
     commitAt('add a', t0);
     commitAt('fix a', t0 + fixAfterDays * DAY);
+    return repo;
+}
+
+// Makes a scratch repo from steps run in order with fixed dates.
+// Args: tmp (string, parent directory), steps ([kind, arg, daysAgo, file?][], oldest first). kind is
+//   'commit' (arg is the subject; rewrites file), 'branch' (arg is a new branch name, checked out
+//   from HEAD), 'checkout' (arg is a branch), or 'merge' (arg is a branch merged with --no-ff).
+// Returns: the repo path (string); the first branch is MAIN.
+function makeStepRepo(tmp, steps) {
+    const repo = fs.mkdtempSync(path.join(tmp, 'step-'));
+    run(GIT, ['init', '-q', '-b', MAIN], {}, repo);
+    steps.forEach(([kind, arg, daysAgo, file], i) => {
+        const stamp = `${NOW - daysAgo * DAY} +0000`;
+        const env = { GIT_AUTHOR_DATE: stamp, GIT_COMMITTER_DATE: stamp, ...GIT_IDENT };
+        if (kind === 'commit') {
+            fs.writeFileSync(path.join(repo, file), `${i}\n`);
+            run(GIT, ['add', file], env, repo);
+            run(GIT, ['commit', '-q', '-m', arg], env, repo);
+        } else if (kind === 'branch') run(GIT, ['checkout', '-q', '-b', arg], env, repo);
+        else if (kind === 'checkout') run(GIT, ['checkout', '-q', arg], env, repo);
+        else run(GIT, ['merge', '--no-ff', '-q', '-m', `Merge ${arg}`, arg], env, repo);
+    });
     return repo;
 }
 
@@ -169,6 +193,62 @@ function testLibTable() {
     ok('topFiles', JSON.stringify(r.topFiles) === JSON.stringify([{ file: 'a.js', fixes: 2 }]), r.topFiles);
 }
 
+// summarisePrs rows and the classify map behind them.
+// Args: none. Returns: undefined.
+function testSummarisePrs() {
+    console.log('summarisePrs');
+    const pr = (sha, commitShas) => ({ sha, ts: NOW, subject: `Merge ${sha}`, commitShas });
+    const cls = entries => new Map(Object.entries(entries));
+    const cases = [
+        ['no PRs', [], {}, { merged: 0, withGateFix: 0, withFix: 0, gateFixCommits: 0, gateFixesPerPr: null }],
+        ['two gate fixes and a change in one PR', [pr('m1', ['a', 'b', 'c'])], { a: 'gate', b: 'gate', c: 'change' }, { merged: 1, withGateFix: 1, withFix: 0, gateFixCommits: 2, gateFixesPerPr: 2 }],
+        ['a plain fix and no gate fix', [pr('m1', ['a', 'b'])], { a: 'fix', b: 'change' }, { merged: 1, withGateFix: 0, withFix: 1, gateFixCommits: 0, gateFixesPerPr: null }],
+        ['commits all outside the list: counted, no flags', [pr('m1', ['x', 'y'])], {}, { merged: 1, withGateFix: 0, withFix: 0, gateFixCommits: 0, gateFixesPerPr: null }],
+        ['nonCode fix flags nothing', [pr('m1', ['a'])], { a: 'nonCode' }, { merged: 1, withGateFix: 0, withFix: 0, gateFixCommits: 0, gateFixesPerPr: null }],
+    ];
+    for (const [name, prs, classes, want] of cases) {
+        const got = summarisePrs({ prs, commitClass: cls(classes) });
+        ok(name, JSON.stringify(got) === JSON.stringify(want), { got, want });
+    }
+    const map = classify([c('c1', 40, 'add x', ['a.js']), c('f1', 35, 'fix x', ['a.js']), c('g1', 34, 'Sonar fixes: a', ['a.js']), c('n1', 33, 'fix notes', ['features/x.md'])], CFG);
+    ok('classify: change, fix, gate, nonCode', JSON.stringify([...map]) === JSON.stringify([['c1', 'change'], ['f1', 'fix'], ['g1', 'gate'], ['n1', 'nonCode']]), [...map]);
+}
+
+// CLI --rev and the PR block against scratch repos with merge commits.
+// Args: none. Returns: undefined.
+function testCliRevAndPrs() {
+    console.log('cli rev and prs');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ffix-rev-'));
+    const env = { SDLC_REVIEW_CONFIG_USER: path.join(tmp, 'user.json') };
+    const cli = (repo, extra) => run('node', [CLI, '--repo', repo, '--now', String(NOW), ...extra], env, tmp);
+    const prRepo = makeStepRepo(tmp, [
+        ['commit', 'add a', 60, 'a.js'],
+        ['branch', 'one', 50], ['commit', 'add b', 49, 'b.js'], ['checkout', MAIN, 48], ['merge', 'one', 47],
+        ['branch', 'two', 46], ['commit', 'Sonar fixes: a', 45, 'a.js'], ['checkout', MAIN, 44], ['merge', 'two', 43],
+    ]);
+    const ja = JSON.parse(cli(prRepo, ['--json']).stdout);
+    ok('a: two merge PRs, one with a gate fix', ja.prs.merged === 2 && ja.prs.withGateFix === 1 && ja.prs.gateFixCommits === 1 && ja.prs.gateFixesPerPr === 1 && ja.rev === 'HEAD', ja.prs);
+    const textA = cli(prRepo, []).stdout;
+    ok('a text: PR block', ['rev: HEAD', 'PRs merged: 2', 'with a gate fix (Sonar, Gitar, review): 1', 'with a fix before merge: 0', 'gate fixes per such PR: 1'].every(l => textA.includes(l)), textA);
+    const linear = makeSeqRepo(tmp, [['add 1', 'a.txt', 40], ['add 2', 'a.txt', 38]]);
+    const jb = JSON.parse(cli(linear, ['--json']).stdout);
+    ok('b: linear history has no PRs', jb.prs.merged === 0 && jb.prs.gateFixesPerPr === null, jb.prs);
+    ok('b text: squash merges are not grouped', cli(linear, []).stdout.includes('PRs merged: 0 (no merge commits on the first-parent line; squash merges are not grouped)'));
+    const stale = makeStepRepo(tmp, [
+        ['commit', 'old base', 200, 'a.js'], ['branch', 'old', 199],
+        ['checkout', MAIN, 198], ['commit', 'add x', 40, 'x.js'], ['commit', 'add y', 38, 'y.js'],
+        ['checkout', 'old', 37],
+    ]);
+    const j0 = JSON.parse(cli(stale, ['--json']).stdout);
+    const j1 = JSON.parse(cli(stale, ['--json', '--rev', MAIN]).stdout);
+    ok('c: stale HEAD reports 0, --rev main reports the commits', j0.changeCommits === 0 && j1.changeCommits === 2 && j1.rev === MAIN, [j0.changeCommits, j1.changeCommits, j1.rev]);
+    const unknown = cli(stale, ['--rev', 'nosuchref']);
+    ok('d: unknown ref exits 1, one stderr line naming it', unknown.status === 1 && unknown.stderr.trim().split('\n').length === 1 && unknown.stderr.includes('nosuchref'), [unknown.status, unknown.stderr]);
+    ok('d: --rev alone exits 2', cli(stale, ['--rev']).status === 2);
+    ok('d: --rev -x exits 2', cli(stale, ['--rev', '-x']).status === 2);
+    fs.rmSync(tmp, { recursive: true, force: true });
+}
+
 // CLI cases against scratch git repos with fixed commit dates.
 // Args: none. Returns: undefined.
 function testCli() {
@@ -213,6 +293,8 @@ function testCli() {
 }
 
 testLibTable();
+testSummarisePrs();
 testCli();
+testCliRevAndPrs();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
