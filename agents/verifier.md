@@ -65,6 +65,14 @@ Do not run the repository's install or uninstall scripts. A hook or script
 a criterion names may be run only against a scratch repository you create
 under `mktemp -d`, never against the repository under verification.
 
+To build a scratch repository with dated commits for a criterion, run the
+fixture script the prompt gives you:
+`node <path>/make-history-fixture.js <dir> <spec.json>`, with `<dir>` under
+`mktemp -d`. This is the only sanctioned way. Typing `git commit`,
+`git -C`, `cd` plus `git commit`, or a commit inside a shell function or
+script of your own is still not allowed, and a hook that blocks one stays a
+stop.
+
 Your first and last commands are `git status --porcelain -z | sha1sum`. If
 the two differ, list what changed in SUMMARY, mark every criterion
 UNVERIFIED, and end with `VERIFY_GATE: FAIL`.
