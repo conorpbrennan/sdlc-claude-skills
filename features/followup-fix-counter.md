@@ -22,22 +22,34 @@
 12. With default settings a subject containing `a fixed width` is not a fix commit, and a fix commit that touches only `features/*.md` files is not counted as a fix commit.
 13. In a scratch repo with two merge-commit PRs on `main`, one containing a `Sonar fixes` commit and one not, `--json` reports `prs.merged` 2 and `prs.withGateFix` 1; in a repo with no merge commits it reports `prs.merged` 0 and the text output says squash merges are not grouped.
 14. `--rev <ref>` measures that ref instead of HEAD: in a scratch repo whose HEAD is on an old branch and whose `main` holds the recent commits, `--rev main` reports them and `--json` names the rev; an unknown ref exits 1 with a one-line error and `--rev` with no value exits 2.
+15. `node tools/make-history-fixture.js <dir> <spec.json>` builds a scratch git repo with the dated commits and one `--no-ff` merge the spec lists, and prints one JSON line naming the dir and HEAD; it exits 2 and writes nothing when `<dir>` is outside the system temp directory or is not empty; and `node tools/followup-fixes.js --repo <dir> --now <epoch> --json` on a fixture where commit A and a later `fix: a` edit `a.txt` reports `escaped` 1.
 
 ## Files involved
 
 - .claude-plugin/plugin.json
 - .claude/sdlc-review.json.example
 - CLAUDE.md
+- agents/verifier.md
 - commands/followup-fixes.md
+- commands/verify.md
 - src/hooks/lib/review-config.js
 - src/hooks/review-config-cli.js
 - src/hooks/test-followup-fixes-cli.js
 - src/hooks/test-review-config.js
 - tools/followup-fixes.js
 - tools/lib/followup-fixes.js
+- tools/make-history-fixture.js
 - tools/test-followup-fixes.js
+- tools/test-make-history-fixture.js
 
 ## History
+
+- 2026-12-14 `80b28e0` — followup-fixes: --rev to measure another branch; per-PR view of gate rounds from merge commits
+  - .claude-plugin/plugin.json
+  - commands/followup-fixes.md
+  - tools/followup-fixes.js
+  - tools/lib/followup-fixes.js
+  - tools/test-followup-fixes.js
 
 - 2026-12-13 `1fa9d17` — followup-fixes: link a fix to the last commit that touched each file; split out Sonar, Gitar and review fixes
   - .claude-plugin/plugin.json

@@ -27,6 +27,18 @@ None.
      `ls -t ~/.claude/plugins/cache/*/sdlc/*/src/hooks/record-verification.js | head -1`;
    - otherwise tell the user to install the `sdlc` plugin from the
      `sdlc-claude-skills` marketplace, and stop.
+
+   Resolve the fixture script `make-history-fixture.js` the same way,
+   first match wins:
+   - `./tools/make-history-fixture.js` if `$PWD` is inside the
+     `sdlc-claude-skills` source repo;
+   - else `${CLAUDE_PLUGIN_ROOT}/tools/make-history-fixture.js` if
+     `CLAUDE_PLUGIN_ROOT` is set and the file is present;
+   - else the newest match of
+     `~/.claude/plugins/cache/*/sdlc/*/tools/make-history-fixture.js`.
+
+   If it is not found, the run continues and the verifier's prompt says no
+   fixture script is available.
 3. Run `git status --porcelain`. If it shows anything outside
    `features/*.md`, say so and stop. Verification is of HEAD, and the
    recorder is not run.
@@ -42,7 +54,11 @@ None.
    suite as `VERIFY_GATE: FAIL`. The per-commit hygiene gate runs only the
    tests that match the staged modules (hygiene pytest cost 436 min/week on
    19 Oct 2026, 22 min per commit in one large worktree), so this is the
-   one place the whole suite runs before the PR.
+   one place the whole suite runs before the PR. The second permitted
+   addition, after the precondition line and also outside the numbering,
+   is one line giving the resolved fixture script path and saying that
+   scratch repositories with dated commits may only be built with it (or
+   that no fixture script is available).
 5. Write the sub-agent's report verbatim, with the Write tool, to a file in
    the session scratchpad. Do not edit it.
 6. Run `node <recorder> --report <file>` and show its output.
