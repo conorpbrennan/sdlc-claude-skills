@@ -15,7 +15,6 @@
 
 ## Files involved
 
-- ## History
 - .claude-plugin/plugin.json
 - .claude/sdlc-review.json.example
 - README.md
@@ -28,3 +27,19 @@
 - src/hooks/test-branch-review.js
 - src/hooks/test-review-config.js
 - src/test-branch-review-skill.js
+
+## History
+
+- 2026-12-16 `393ffd2` — branch-review: reviewer prompt states evidence format and call budget; over-cap split by lines
+  - .claude-plugin/plugin.json
+  - .claude/sdlc-review.json.example
+  - README.md
+  - skills/branch-review-run/SKILL.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - src/hooks/branch-review-cli.js
+  - src/hooks/lib/branch-review.js
+  - src/hooks/lib/review-config.js
+  - src/hooks/test-branch-review-cli.js
+  - src/hooks/test-branch-review.js
+  - src/hooks/test-review-config.js
+  - src/test-branch-review-skill.js
