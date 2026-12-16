@@ -33,6 +33,12 @@
 
 ## History
 
+- 2026-12-16 `c15e96a` — sdlc-review-loop-fixes S3: branch-review skill runs group passes in parallel
+  - .claude-plugin/plugin.json
+  - skills/branch-review-run/SKILL.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - src/test-branch-review-skill.js
+
 - 2026-12-16 `742e48a` — sdlc-review-loop-fixes S2: over-cap groups respect a file limit; excludePaths
   - .claude-plugin/plugin.json
   - .claude/sdlc-review.json.example

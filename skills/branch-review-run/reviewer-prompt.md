@@ -25,7 +25,7 @@ This section replaces the "containing function only" rule of
 - Read each changed file whole, with `git show HEAD:<path>`, not only the
   hunk or the containing function.
 - Follow callers and callees across files, including files the diff does not
-  touch.
+  touch. For the cross-file pass, the seam-only rule wins.
 - The pre-commit trailer rules (the `TDD_GATE` line) do not apply. Do not
   write a `TDD_GATE` line.
 
@@ -79,11 +79,11 @@ line for each call or data handoff that leaves your group:
 `path:NN -> path:NN`. Write `None found, checked: X, Y` if nothing leaves the
 group. The cross-file pass reads only the files these lines name.
 
-Cross-file pass only. Read only the files named in the `## Seams` lines of the
-group reports given to you, and no more than <pass files> files. If more files
-are named, take the seams that cross the most directories first. List the
-rest under `## Seams deferred`, one bullet per file, after the findings. That
-section does not change the verdict.
+Cross-file pass only. Read only the files in <pass files>, at most
+<pass file cap> files. Do not read the files in <deferred files>. Copy each of
+them under `## Seams deferred`, one bullet per file, after the findings. That
+section does not change the verdict. In any other pass, <pass file cap> and
+<deferred files> are "none": write no `## Seams deferred` section.
 
 ## Not read
 
@@ -92,7 +92,7 @@ the findings, then `## Seams deferred` (cross-file pass only), then
 `## Not read`.
 
 `## Not read` is for files you were assigned and did not read whole. List each
-one, one bullet per file. Seam files cut by the <pass files> cap are not
+one, one bullet per file. Seam files cut by the <pass file cap> cap are not
 assigned to you: they go under `## Seams deferred`. If you read every assigned
 file, write `None`. Write `None` with no bullet. A bullet is read as a file
 name. A bullet in this section makes the verdict FAIL, and the skill then

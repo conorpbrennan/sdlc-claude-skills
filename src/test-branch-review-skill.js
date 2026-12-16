@@ -86,6 +86,23 @@ console.log('\nbranch-review loop: seams, not read, known findings:');
         skill.includes('notRead'));
 }
 
+console.log('\nbranch-review loop: cross-file placeholders and cut:');
+{
+    const flat = skill.replace(/\s+/g, ' ');
+    const pflat = prompt.replace(/\s+/g, ' ');
+    ok('<pass file cap> is the number SKILL fills with passFiles; <pass files> is only a list in the prompt',
+        /`<pass file cap>`[^.]*`passFiles`/.test(flat) && pflat.includes('<pass file cap>') &&
+        !/<pass files>\s+(files|cap)/.test(pflat) && !/no more than <pass files>/.test(pflat));
+    ok('SKILL: skipped only when no group report has a seam line; None found items are not seam files',
+        flat.includes('no group report has a seam line') && /None found, checked:[^.]*not seam files/.test(flat));
+    ok('prompt: the seam-only rule wins for the cross-file pass',
+        /cross-file pass[^.]*seam-only rule wins/i.test(pflat));
+    ok('SKILL passes <deferred files>; prompt sends them to ## Seams deferred and does not read them',
+        flat.includes('<deferred files>') && pflat.includes('<deferred files>') &&
+        /<deferred files>[^.]*## Seams deferred|## Seams deferred[^.]*<deferred files>/.test(pflat) &&
+        /<deferred files>[^.]*(none|"none")/i.test(flat) && /do not read/i.test(pflat));
+}
+
 console.log('\nbranch-review loop: bounded Not read follow-up:');
 {
     const flat = skill.replace(/\s+/g, ' ');

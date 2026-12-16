@@ -31,11 +31,16 @@ file. The reviewer criteria file is `<plugin>/agents/code-reviewer.md`.
      The group passes are read-only and may run in parallel, at most 4 at once.
      Each has its own `<report path>`. Each writes a `## Seams` section.
      The cross-file pass runs last, after every group pass has finished. Its
-     file list is bounded: read the `## Seams` lines of every group report,
-     list the files they name, and pass at most `passFiles` of them (from the
-     plan) as `<pass files>`. `<pass scope>` is "only the files named in the
-     seams, interactions across directories only". If a group report has no
-     seam lines, the cross-file pass has no files and is skipped. Each pass is
+     file list is bounded: read the `## Seams` lines of every group report and
+     list the files they name. The items after `None found, checked:` are not
+     seam files. Keep at most `passFiles` (from the plan) of them, taking the
+     seams that cross the most directories first. `<pass files>` is the kept
+     list, `<pass file cap>` is the number `passFiles`, and `<deferred files>`
+     is the list of cut files (the reviewer does not read them). `<pass scope>`
+     is "only the files named in the seams, interactions across directories
+     only". If no group report has a seam line, the cross-file pass has no
+     files and is skipped. In group, single and follow-up passes, fill
+     `<pass file cap>` and `<deferred files>` with "none". Each pass is
      a fresh sub-agent. A round is the whole set of passes.
    - `<known findings>`: in the first round it is "none". In a later round run
      `node <plugin>/src/hooks/branch-review-cli.js known <every report of the
