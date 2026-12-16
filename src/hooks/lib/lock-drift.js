@@ -125,6 +125,7 @@ function packageLine(pkg, locked, found, venv) {
 // Returns:
 //   array of report lines; empty when nothing drifts.
 function driftReport(entry, root) {
+    if (!Array.isArray(entry.packages)) return ['lockDrift entry needs a packages list'];
     let locked;
     try {
         locked = parseUvLock(fs.readFileSync(path.resolve(root, entry.lock), 'utf-8'));

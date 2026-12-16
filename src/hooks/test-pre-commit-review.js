@@ -1957,6 +1957,8 @@ try {
         ['two refs, the second fails: blocked, names it', declare('tests/test_app.py, tests/test_nope.py'), FILE_CMD, {}, null,
             'tests/test_nope.py is not in HEAD'],
         ['an empty ref list: blocked', 'refactor app\n\nRefactor: r; covered by \n', FILE_CMD, {}, null, 'refs were found'],
+        ['a ref list of one comma: blocked as no refs', 'refactor app\n\nRefactor: r; covered by ,\n', FILE_CMD, {}, null, 'refs were found'],
+        ['a backslash ref: blocked, says why', declare('tests\\test_app.py'), FILE_CMD, {}, null, 'uses a backslash; write the path with forward slashes.'],
         ['a ref written ./path that is also staged: blocked', declare('./tests/test_app.py'), FILE_CMD, {}, stageTestEdit,
             'is changed in this commit.'],
         ['a ref that climbs out of the repo: blocked', declare('../tests/test_app.py'), FILE_CMD, {}, null,

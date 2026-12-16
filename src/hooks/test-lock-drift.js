@@ -67,6 +67,10 @@ fs.mkdirSync(noVenv);
 fs.writeFileSync(path.join(noVenv, 'uv.lock'), QD);
 assert('unreadable venv', driftReport({ lock: 'uv.lock', venv: '.venv', packages: ['qdspy'] }, noVenv),
     ['venv unreadable (.venv)']);
+for (const [id, entry] of [['packages missing', { lock: 'uv.lock', venv: '.venv' }],
+    ['packages not an array', { lock: 'uv.lock', venv: '.venv', packages: 'qdspy' }]]) {
+    assert(id, driftReport(entry, noVenv), ['lockDrift entry needs a packages list']);
+}
 
 fs.rmSync(sb, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);

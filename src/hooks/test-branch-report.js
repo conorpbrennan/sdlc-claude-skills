@@ -103,6 +103,8 @@ const findingsRows = [
             && r.findings[0].id === 'F1' && r.findings[0].status === 'CONFIRMED' && r.findings[0].severity === 'IMPORTANT' && r.findings[0].title === 'Slow loop'],
     ['Not read with two bullets fails', build({ extra: '## Not read\n- src/x.js\n- src/y.js' }),
         r => r.verdict === 'FAIL' && r.notRead.length === 2 && r.problems.some(p => /2 changed files were not read/.test(p))],
+    ['Not read with one bullet is singular', build({ extra: '## Not read\n- src/x.js' }),
+        r => r.problems.some(p => /1 changed file was not read/.test(p))],
     ['empty Not read leaves the verdict', build({ extra: '## Not read\n' }),
         r => r.verdict === 'PASS' && r.notRead.length === 0],
 ];

@@ -228,7 +228,7 @@ on|off|status` lists or unlists the current repo in
 over-cap review), `maxPassFiles` (25, the most files in one pass; more files
 than this also makes a review over-cap) and `excludePaths` (default none;
 glob patterns left out of the plan, the review and the marker hash, for
-example `run/**`; an entry may not start with `-` or `:`). The defaults come
+example `run/**`; an entry may not start with `-` or `:`). A pattern uses `glob` magic, where `*` does not cross `/`: `*.lock` excludes nothing under a directory, so write `**/*.lock`. The defaults come
 from PR 47: its groups held 15,591 lines in one 114-file pass, which ran out
 of turns and left no report, while a 9,900-line pass finished; its `run/`
 reports (5,424 lines) were not code.
@@ -356,10 +356,10 @@ A refactor that tests already cover can be declared instead: put
 `Refactor: <reason>; covered by <test path>[::name], ...` in the message's last
 paragraph. Each ref must be a test file in HEAD, unchanged in this commit, and a
 `::name` must appear in HEAD's copy; otherwise the commit is blocked as `no_tests`
-with the failing ref named. A declared refactor always gets the full review (never
+with the failing ref named. When the review step is on, a declared refactor always gets the full review (never
 the fast path); the block message adds a "This commit declares a refactor" line,
 and the reviewer runs the refs and fails the review on a failing ref or a
-behaviour change. It reads `-m` and `-F file` messages, not `-m "$(cat <<EOF ...)"`.
+behaviour change. With the review step off the refs are checked and nothing runs them. It reads `-m` and `-F file` messages, not `-m "$(cat <<EOF ...)"`.
 Turn it off with `"declared_refactor": false` in `~/.claude/tdd-mandate.json`.
 
 What counts as a test is a path convention, listed in
@@ -514,7 +514,7 @@ passes); PLR0911, PLR0912, PLR0915 at ruff's defaults (6 returns, 12 branches,
 50 statements). Put it before the `--fix` check: ruff reads the working tree but the
 ranges come from the index, so a `--fix` that removes an unused import shifts rows and
 drops a staged finding. A partially staged file is compared on working-tree rows
-(linting the index blob is the exact fix, not done here). C901, PLR0912 and PLR0915
+(linting the index blob is the exact fix, not done here). C901, PLR0911, PLR0912 and PLR0915
 report on the `def` row, so a function made complex only by staged lines inside an
 old `def` is not caught. It is repo config, not core sdlc. It does not replace Sonar: Sonar's
 own rules (S1940, S7517 ...) still run on the PR.

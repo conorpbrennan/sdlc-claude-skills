@@ -15,6 +15,8 @@ const KIND_BAD = 'bad';
 const CONFIRMED = 'CONFIRMED';
 const PLAUSIBLE = 'PLAUSIBLE';
 const CRITICAL = 'CRITICAL';
+const MODE_FINDING = 'finding';
+const MODE_NOT_READ = 'not-read';
 const SECTION_COUNT = 7;
 const MIN_CHECKED_ITEMS = 2;
 const MIN_ITEM_LENGTH = 3;
@@ -90,7 +92,7 @@ function scanFindingsAndNotRead(lines) {
     let mode = null;
     let bodyLines = [];
     const closeFinding = () => {
-        if (mode !== 'finding') return;
+        if (mode !== MODE_FINDING) return;
         const hit = FILE_LINE.exec(bodyLines.join('\n').replace(URL_TOKEN, ' '));
         findings[findings.length - 1].evidence = hit ? hit[0] : null;
     };
@@ -101,13 +103,13 @@ function scanFindingsAndNotRead(lines) {
             const f = FINDING_FULL.exec(line);
             if (f) {
                 findings.push({ id: f[1], status: f[2], severity: f[3], title: f[4].trim(), evidence: null });
-                mode = 'finding';
+                mode = MODE_FINDING;
             } else {
-                mode = NOT_READ_HEADING.test(line) ? 'not-read' : null;
+                mode = NOT_READ_HEADING.test(line) ? MODE_NOT_READ : null;
             }
-        } else if (mode === 'finding') {
+        } else if (mode === MODE_FINDING) {
             bodyLines.push(line);
-        } else if (mode === 'not-read' && BULLET.test(line)) {
+        } else if (mode === MODE_NOT_READ && BULLET.test(line)) {
             notRead.push(line.replace(BULLET, '').trim().replace(/^`|`$/g, ''));
         }
     }
@@ -188,7 +190,7 @@ function parseReport(text) {
 
     const { findings, notRead } = scanFindingsAndNotRead(lines);
     if (notRead.length > 0) {
-        problems.push(notRead.length + ' changed files were not read: ' + notRead.slice(0, MAX_NOT_READ_LISTED).join(', '));
+        problems.push(notRead.length + (notRead.length === 1 ? ' changed file was' : ' changed files were') + ' not read: ' + notRead.slice(0, MAX_NOT_READ_LISTED).join(', '));
     }
 
     return { verdict: problems.length === 0 ? PASS : FAIL, sections, confirmed, plausible, blocking, problems, findings, notRead };

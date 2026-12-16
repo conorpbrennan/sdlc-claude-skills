@@ -11,7 +11,7 @@
 // state, never an empty hash and never FRESH.
 const crypto = require('crypto');
 const fs = require('fs');
-const { gitRead, splitNul, HASH_EXCLUDE_PATHSPECS } = require('./git-read');
+const { gitRead, splitNul, HASH_EXCLUDE_PATHSPECS, isSafeExclude } = require('./git-read');
 
 const STATE = {
     FRESH: 'fresh',
@@ -80,14 +80,6 @@ function resolveBase(cwd, configBase) {
         return { ref: null, source, error: 'base ref "' + ref + '" is not a commit: ' + BASE_HINT };
     }
     return { ref, source, error: null };
-}
-
-// Args: p - an excludePaths entry. Returns: true when it is a non-empty string
-// that does not start with "-" or ":" and holds no NUL or newline. The
-// pathspec is built as `:(top,exclude,glob)<p>`, so a leading "-" is never an
-// option; the check keeps a stray option or extra pathspec magic out of the config.
-function isSafeExclude(p) {
-    return typeof p === 'string' && p !== '' && !/^[-:]/.test(p) && !/[\0\n]/.test(p);
 }
 
 // Args: excludes - excludePaths entries (default none).

@@ -21,7 +21,7 @@ implementation as the very next commit. That is also the way out of a
 **A declared refactor** that tests already cover: end the message with
 `Refactor: pull a constant out; covered by tests/test_app.py::test_add`.
 Each ref must be a test file in HEAD, unchanged in this commit; `::name` must
-appear in HEAD's copy. The commit gets the full review, which runs the refs and
+appear in HEAD's copy. With review on, the commit gets the full review, which runs the refs and
 FAILs a behaviour change. Works with `-m` and `-F file`, not `-m "$(cat <<EOF`.
 Off: `"declared_refactor": false` in `~/.claude/tdd-mandate.json`.
 

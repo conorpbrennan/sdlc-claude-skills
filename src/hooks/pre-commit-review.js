@@ -780,6 +780,9 @@ function refactorRefProblem(ref, changedPaths, toplevel) {
     const cwd = toplevel || undefined;
     const prefix = 'Refactor declared, but ';
     // `./tests/x.py` reads in git but would not match a changed path: normalise first.
+    if (ref.path.includes('\\')) {
+        return prefix + ref.path + ' uses a backslash; write the path with forward slashes.';
+    }
     const refPath = path.posix.normalize(ref.path);
     if (refPath === '..' || refPath.startsWith('../') || path.posix.isAbsolute(refPath)) {
         return prefix + ref.path + ' is not a test file in the repo.';

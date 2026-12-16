@@ -28,6 +28,7 @@
 - src/hooks/lib/branch-report.js
 - src/hooks/lib/branch-review.js
 - src/hooks/lib/commit-message.js
+- src/hooks/lib/git-read.js
 - src/hooks/lib/lock-drift.js
 - src/hooks/lib/review-config.js
 - src/hooks/lib/tdd-order.js
@@ -50,6 +51,16 @@
 - tools/test-ruff-staged-lines.js
 
 ## History
+
+- 2026-12-16 `380dc8e` — sdlc-review-loop-fixes S7b: declared refactor docs, and the S7a gaps
+  - .claude-plugin/plugin.json
+  - .claude/tdd-mandate.json.example
+  - README.md
+  - instructions/tdd-mandate-snippet.md
+  - skills/code-review-pre-commit/SKILL.md
+  - src/hooks/pre-commit-review.js
+  - src/hooks/test-pre-commit-review.js
+  - src/test-plugin-layout.js
 
 - 2026-12-16 `5e5f7e1` — sdlc-review-loop-fixes S7a: the TDD gate accepts a declared refactor
   - .claude-plugin/plugin.json

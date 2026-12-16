@@ -34,6 +34,9 @@ assert.deepStrictEqual(parseChangedLines(DIFF), [[3, 3], [11, 13]], 'pure deleti
 // A hunk body with context: only the `+` rows count; `\\` lines and `+++`/`---` body lines are handled.
 const CTX = '--- a/a.py\n+++ b/a.py\n@@ -2,6 +2,7 @@\n ctx\n+add\n ctx\n-old\n ctx\n+++b\n--- c\n+tail\n\\ No newline at end of file\n@@ -20,0 +30,1 @@\n+z\n';
 assert.deepStrictEqual(parseChangedLines(CTX), [[3, 3], [6, 7], [30, 30]], 'context rows are not added rows');
+// diff.suppressBlankEmpty: a blank context line is an empty line, not ' '. It still takes a row.
+const BLANK = '--- a/a.py\n+++ b/a.py\n@@ -2,3 +2,4 @@\n ctx\n\n+add\n ctx\n';
+assert.deepStrictEqual(parseChangedLines(BLANK), [[4, 4]], 'an empty line in a hunk is a context row');
 
 // Scratch repo with a real committed base.
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ruff-staged-'));

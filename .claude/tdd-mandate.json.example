@@ -30,7 +30,7 @@
     "",
     "A commit with a trailer 'Refactor: <reason>; covered by <test path>[::name]'",
     "passes no_tests when each named test file is in HEAD and unchanged in the",
-    "commit. It always gets the full review. Set declared_refactor to false to",
+    "commit. With the review step on, it always gets the full review. Set declared_refactor to false to",
     "turn this off.",
     "",
     "Two ways to exempt a repository:",

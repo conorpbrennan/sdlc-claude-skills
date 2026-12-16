@@ -19,7 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const { matchesAnyGlob } = require('./diff-classifier.js');
-const { isSafeExclude } = require('../lib/branch-review.js');
+const { isSafeExclude } = require('./git-read');
 
 const CONFIG_NAME = 'sdlc-review.json';
 const USER_CONFIG_ENV = 'SDLC_REVIEW_CONFIG_USER';
@@ -48,7 +48,7 @@ function isModel(v) { return typeof v === 'string' && MODELS.includes(v); }
 function isPosInt(v) { return Number.isInteger(v) && v >= 1; }
 function isStringArray(v) { return Array.isArray(v) && v.every(x => typeof x === 'string'); }
 // A list of excludePaths: strings that are not empty, do not start with "-" or ":",
-// and hold no NUL or newline (isSafeExclude in branch-review.js).
+// and hold no NUL or newline (isSafeExclude in git-read.js).
 function isExcludePathList(v) { return Array.isArray(v) && v.every(isSafeExclude); }
 function isObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 

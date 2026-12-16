@@ -72,6 +72,15 @@ function locateRepo(cwd) {
 // out loses nothing. `:(top,...)` anchors at the repository root whatever
 // the cwd; a pathspec of only excludes matches everything else.
 const HASH_EXCLUDE_PATHSPECS = [':(top,exclude)features/*.md'];
+
+// Args: p - an excludePaths entry. Returns: true when it is a non-empty string
+// that does not start with "-" or ":" and holds no NUL or newline. The
+// pathspec is built as `:(top,exclude,glob)<p>`, so a leading "-" is never an
+// option; the check keeps a stray option or extra pathspec magic out of the config.
+function isSafeExclude(p) {
+    return typeof p === 'string' && p !== '' && !/^[-:]/.test(p) && !/[\0\n]/.test(p);
+}
+
 // --no-ext-diff, --no-textconv, --text: a configured diff driver, textconv
 // filter or binary attribute could print the same bytes for different
 // content and keep the hash stable while the commit changes. No
@@ -107,4 +116,4 @@ function splitNul(out) {
     return String(out).split('\0').filter(f => f.length > 0);
 }
 
-module.exports = { gitRead, locateRepo, stagedDiffHash, splitNul, errorText, HASH_EXCLUDE_PATHSPECS, HASH_PIPELINE };
+module.exports = { gitRead, locateRepo, stagedDiffHash, splitNul, errorText, HASH_EXCLUDE_PATHSPECS, HASH_PIPELINE, isSafeExclude };

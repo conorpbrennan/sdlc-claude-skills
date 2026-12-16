@@ -54,7 +54,7 @@ function parseChangedLines(diff) {
     if (m) row = Number(m[1]);
     else if (row === null) continue;
     else if (line.startsWith('+')) addRow(ranges, row++);
-    else if (line.startsWith(' ')) row++;
+    else if (line === '' || line.startsWith(' ')) row++; // '' is a blank context line under diff.suppressBlankEmpty
   }
   return ranges;
 }
