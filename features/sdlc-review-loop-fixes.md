@@ -21,8 +21,10 @@
 - skills/branch-review-run/SKILL.md
 - skills/branch-review-run/reviewer-prompt.md
 - src/hooks/branch-review-cli.js
+- src/hooks/enforce-co-author.js
 - src/hooks/lib/branch-report.js
 - src/hooks/lib/branch-review.js
+- src/hooks/lib/commit-message.js
 - src/hooks/lib/lock-drift.js
 - src/hooks/lib/review-config.js
 - src/hooks/pre-commit-hygiene.js
@@ -30,6 +32,7 @@
 - src/hooks/test-branch-report.js
 - src/hooks/test-branch-review-cli.js
 - src/hooks/test-branch-review.js
+- src/hooks/test-commit-message.js
 - src/hooks/test-lock-drift.js
 - src/hooks/test-pre-commit-hygiene.sh
 - src/hooks/test-pre-pr-branch-review.js
@@ -39,6 +42,15 @@
 - tools/test-ruff-staged-lines.js
 
 ## History
+
+- 2026-12-16 `ea395ec` — sdlc-review-loop-fixes S5: hygiene hook warns when a venv drifts from uv.lock
+  - .claude-plugin/plugin.json
+  - .claude/hygiene-repos.json.example
+  - README.md
+  - src/hooks/lib/lock-drift.js
+  - src/hooks/pre-commit-hygiene.js
+  - src/hooks/test-lock-drift.js
+  - src/hooks/test-pre-commit-hygiene.sh
 
 - 2026-12-16 `2806031` — sdlc-review-loop-fixes S4: ruff-sonar-class example check, scoped to staged lines
   - .claude-plugin/plugin.json
