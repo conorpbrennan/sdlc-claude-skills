@@ -8,10 +8,10 @@
 
 ## Acceptance
 
-- `node src/hooks/branch-review-cli.js plan` on an over-cap branch returns `groups` where no group exceeds `passLines` changed lines unless it is one file, and every changed file is in exactly one group.
-- `branchReview.maxPassLines` (default 6000) is read by `review-config-cli.js` and shown in the plan as `passLines`.
-- `skills/branch-review-run/reviewer-prompt.md` contains the `path/file.ext:NN` format rule, a tool-call budget, a "start writing by call" line and the instruction to run `check-report` on the report file.
-- `bash tools/run-tests.sh` exits 0.
+1. `node src/hooks/branch-review-cli.js plan` on an over-cap branch returns `groups` where no group exceeds `passLines` changed lines unless it is one file, and every changed file is in exactly one group.
+2. `branchReview.maxPassLines` (default 6000) is read by `review-config-cli.js` and shown in the plan as `passLines`.
+3. `skills/branch-review-run/reviewer-prompt.md` contains the `path/file.ext:NN` format rule, a tool-call budget, a "start writing by call" line and the instruction to run `check-report` on the report file.
+4. `bash tools/run-tests.sh` exits 0.
 
 ## Files involved
 
