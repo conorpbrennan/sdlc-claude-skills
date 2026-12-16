@@ -220,14 +220,17 @@ assert('orchestrator warns', o.warnings.length, 1);
 clearUserCfg();
 
 console.log('\nbranchReview table:');
-const BR_DEFAULTS = { model: 'opus', maxRounds: 2, maxChangedLines: 25000 };
+const BR_DEFAULTS = { model: 'opus', maxRounds: 2, maxChangedLines: 25000, maxPassLines: 6000 };
 const BR_ROWS = [
     { name: 'no files: defaults', user: null, repo: null, want: BR_DEFAULTS, warns: 0 },
     { name: 'user sets the cap', user: { branchReview: { maxChangedLines: 40000 } }, repo: null, want: { ...BR_DEFAULTS, maxChangedLines: 40000 }, warns: 0 },
     { name: 'repo overrides user, user fills the gap',
         user: { branchReview: { model: 'sonnet', maxChangedLines: 40000 } },
         repo: { branchReview: { maxChangedLines: 9000 } },
-        want: { model: 'sonnet', maxRounds: 2, maxChangedLines: 9000 }, warns: 0 },
+        want: { model: 'sonnet', maxRounds: 2, maxChangedLines: 9000, maxPassLines: 6000 }, warns: 0 },
+    { name: 'user sets the pass size', user: { branchReview: { maxPassLines: 3000 } }, repo: null, want: { ...BR_DEFAULTS, maxPassLines: 3000 }, warns: 0 },
+    { name: 'maxPassLines 0 falls back with one warning', user: null, repo: { branchReview: { maxPassLines: 0 } }, want: BR_DEFAULTS, warns: 1 },
+    { name: 'maxPassLines string falls back with one warning', user: null, repo: { branchReview: { maxPassLines: '600' } }, want: BR_DEFAULTS, warns: 1 },
     { name: 'maxChangedLines 0 falls back with one warning', user: null, repo: { branchReview: { maxChangedLines: 0 } }, want: BR_DEFAULTS, warns: 1 },
     { name: 'maxChangedLines string falls back with one warning', user: null, repo: { branchReview: { maxChangedLines: '5000' } }, want: BR_DEFAULTS, warns: 1 },
     { name: 'maxChangedLines float falls back with one warning', user: null, repo: { branchReview: { maxChangedLines: 2500.5 } }, want: BR_DEFAULTS, warns: 1 },
@@ -239,8 +242,8 @@ BR_ROWS.forEach((row, i) => {
     if (row.user) writeUserCfg(row.user); else clearUserCfg();
     if (row.repo) writeRepoCfg(repo, row.repo);
     const r = cfg.resolveBranchReview({ repoRoot: repo });
-    assert('branchReview: ' + row.name, [r.model, r.maxRounds, r.maxChangedLines, r.warnings.length],
-        [row.want.model, row.want.maxRounds, row.want.maxChangedLines, row.warns]);
+    assert('branchReview: ' + row.name, [r.model, r.maxRounds, r.maxChangedLines, r.maxPassLines, r.warnings.length],
+        [row.want.model, row.want.maxRounds, row.want.maxChangedLines, row.want.maxPassLines, row.warns]);
 });
 clearUserCfg();
 
@@ -485,8 +488,8 @@ writeUserCfg({ branchReview: { maxChangedLines: 40000 } });
 const brRes = runCliRaw(['branch-review', '--repo', gitRepo], sb);
 const brJson = JSON.parse(brRes.stdout.trim());
 assert('branch-review CLI exits 0 and prints the section',
-    [brRes.status, brJson.model, brJson.maxRounds, brJson.maxChangedLines, brJson.warnings],
-    [0, 'opus', 2, 40000, []]);
+    [brRes.status, brJson.model, brJson.maxRounds, brJson.maxChangedLines, brJson.maxPassLines, brJson.warnings],
+    [0, 'opus', 2, 40000, 6000, []]);
 clearUserCfg();
 
 console.log('\nfollowupFixes resolve and set:');

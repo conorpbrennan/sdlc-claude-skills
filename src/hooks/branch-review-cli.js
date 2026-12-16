@@ -8,7 +8,7 @@
 //   node branch-review-cli.js status [--repo <path>]
 //
 // Prints one JSON line. `plan` reads the repo and prints what the reviewer needs
-// (base, changed files, cap, groups, marker path and the recipe that writes the
+// (base, changed files, cap, groups of at most passLines changed lines, marker path and the recipe that writes the
 // marker); on any failure it prints { ok: false, error } and exits 1.
 // `check-report` prints the parsed verdict and exits 0 on PASS, 1 on FAIL. A
 // usage error or an unreadable report file exits 2. Neither subcommand writes.
@@ -28,7 +28,7 @@ const { readReposConfig, configPath, ownEntry, baseOf, modeOf } = require('./lib
 const { enableRepo, disableRepo } = require('./lib/branch-repos-write.js');
 const { stepState } = require('./lib/steps.js');
 const { parseReport } = require('./lib/branch-report.js');
-const { RECIPE_TAG, readBranch, resolveBase, numstat, groupByTopDir, markerRecipe } = require('./lib/branch-review.js');
+const { RECIPE_TAG, readBranch, resolveBase, numstat, groupByLines, markerRecipe } = require('./lib/branch-review.js');
 
 const CMD_PLAN = 'plan';
 const CMD_CHECK = 'check-report';
@@ -144,7 +144,8 @@ function plan(flags) {
         files: rows.map(r => r.path),
         cap: review.maxChangedLines,
         overCap,
-        groups: overCap ? groupByTopDir(rows) : [],
+        groups: overCap ? groupByLines(rows, review.maxPassLines) : [],
+        passLines: review.maxPassLines,
         maxRounds: review.maxRounds,
         model: review.model,
         agent: agent(REVIEWER),
