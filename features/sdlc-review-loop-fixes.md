@@ -34,6 +34,7 @@
 - src/hooks/lib/lock-drift.js
 - src/hooks/lib/review-config.js
 - src/hooks/lib/tdd-order.js
+- src/hooks/lib/verify-preflight.js
 - src/hooks/pre-commit-hygiene.js
 - src/hooks/pre-commit-review.js
 - src/hooks/pre-pr-branch-review.js
@@ -47,6 +48,7 @@
 - src/hooks/test-pre-pr-branch-review.js
 - src/hooks/test-review-config.js
 - src/hooks/test-tdd-mandate.js
+- src/hooks/test-verify-preflight.js
 - src/test-branch-review-skill.js
 - src/test-plugin-layout.js
 - src/test-sonar-skill.js
@@ -57,6 +59,12 @@
 - tools/test-sonar-triage.js
 
 ## History
+
+- 2026-12-16 `d4ae7ed` — sdlc-review-loop-fixes S9: the Sonar reader gives three verdicts with evidence, in batches of 15
+  - .claude-plugin/plugin.json
+  - agents/sonar-reader.md
+  - skills/sonar-triage/SKILL.md
+  - src/test-sonar-skill.js
 
 - 2026-12-16 `9bec852` — sdlc-review-loop-fixes S8: the Sonar tool reads the token from .env by name, and can accept and comment
   - .claude-plugin/plugin.json
