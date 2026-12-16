@@ -73,6 +73,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | `/sdlc:handoff` | `commands/handoff.md` |
 | `/sdlc:model-spend` and its tool | `commands/model-spend.md`, `tools/model-spend.js`, `tools/lib/prices.js`, `tools/lib/orch-signals.js` |
 | `/sdlc:fit` and its tool | `commands/fit.md`, `tools/usage-fit.js` |
+| `/sdlc:sonar-triage` skill, its reader agent and tool (`sonar` key) | `skills/sonar-triage/SKILL.md`, `agents/sonar-reader.md`, `tools/sonar-triage.js`, `tools/lib/sonar.js`, `src/hooks/lib/review-config.js` |
 | `/sdlc:followup-fixes` and its tool (`followupFixes` key) | `commands/followup-fixes.md`, `tools/followup-fixes.js`, `tools/lib/followup-fixes.js`, `src/hooks/lib/review-config.js` |
 | Verifier fixture script (sanctioned way to build dated scratch repos) | `tools/make-history-fixture.js`, `agents/verifier.md`, `commands/verify.md` |
 

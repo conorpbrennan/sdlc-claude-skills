@@ -1,0 +1,273 @@
+#!/usr/bin/env node
+// Sonar triage tool: pulls a PR's unresolved issues grouped by rule, keeps a per-repo
+// list of rules judged false positives, and marks one issue false positive in Sonar.
+//
+//   node tools/sonar-triage.js fetch --pr <n> [--repo <path>]
+//   node tools/sonar-triage.js record-fp <rule> --reason "<text>" [--repo <path>]
+//   node tools/sonar-triage.js mark <issueKey> --yes [--repo <path>]
+//
+// Each subcommand prints one JSON line to stdout; errors go to stderr. Sonar's error text is
+// never printed (a failure shows the status, method and path only), and the whole fetch result
+// is scrubbed as one string, so a token in any issue field or key cannot reach the output.
+// Exit 0 ok, 1 Sonar returned an error status or was unreachable, 2 usage, config or
+// missing-token error. The token is read only from the environment variable named by
+// the `sonar.tokenEnv` config key (default SONAR_TOKEN) and is sent only in the
+// Authorization header. It is never printed, logged or put in a URL.
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { fpDocProblem, groupIssues, isPlainObject, mergeFalsePositive, parseProperties, scrub, snippetAround } = require('./lib/sonar.js');
+const { resolveSonar } = require('../src/hooks/lib/review-config.js');
+
+const EXIT_OK = 0;
+const EXIT_SONAR = 1;
+const EXIT_USAGE = 2;
+const CMD_FETCH = 'fetch';
+const CMD_RECORD_FP = 'record-fp';
+const CMD_MARK = 'mark';
+const FLAG_REPO = '--repo';
+const FLAG_PR = '--pr';
+const FLAG_REASON = '--reason';
+const FLAG_YES = '--yes';
+const GIT = 'git';
+const HEAD_REF = 'HEAD';
+const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
+const PAGE_SIZE = 500;
+const MAX_PAGES = 20;
+const PATH_SEARCH = '/api/issues/search';
+const PATH_TRANSITION = '/api/issues/do_transition';
+const TRANSITION_FP = 'falsepositive';
+const PROPS_FILE = 'sonar-project.properties';
+const PROP_URL = 'sonar.host.url';
+const PROP_PROJECT = 'sonar.projectKey';
+const CFG_URL = 'sonar.url';
+const CFG_PROJECT = 'sonar.projectKey';
+const FP_FILE_PARTS = ['.claude', 'sonar-false-positives.json'];
+const DATE_LENGTH = 10;
+const JSON_INDENT = 2;
+const QUERY_SEP = '?';
+const TOKEN_ENV_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
+const TOKEN_PREFIX_RE = /^(squ_|sqp_|sqa_)/i;
+const GENERIC_TOKEN_ENV = 'the variable named by sonar.tokenEnv is not set';
+const BAD_RESPONSE = 'Sonar returned an unexpected response';
+const ALLOWED_PROTOCOLS = ['http:', 'https:'];
+
+// A usage, config or missing-token error: exit 2.
+class UsageError extends Error {}
+// Sonar answered with an error status or could not be reached: exit 1.
+class SonarError extends Error {}
+
+// Parses the arguments after the subcommand.
+// Args: argv (string[]), valueFlags (string[] flags that take a value), boolFlags (string[]).
+// Returns: { positional: string[], flags: object } (boolean flags are true when given).
+// Throws UsageError on an unknown flag or a missing value.
+function parseFlags(argv, valueFlags, boolFlags) {
+    const out = { positional: [], flags: {} };
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (boolFlags.includes(a)) { out.flags[a] = true; continue; }
+        if (valueFlags.includes(a)) {
+            const v = argv[++i];
+            if (v === undefined || v.startsWith('--')) throw new UsageError(`${a} needs a value`);
+            out.flags[a] = v;
+            continue;
+        }
+        if (a.startsWith('--')) throw new UsageError(`unknown argument ${a}`);
+        out.positional.push(a);
+    }
+    return out;
+}
+
+// Resolves url, project key and token for a repo.
+// Args: repo (string, repo root), needProject (boolean, whether projectKey is required).
+// Returns: { url, origin, projectKey, token } (origin is the URL without userinfo or path; url without a trailing slash).
+// Throws UsageError naming the missing key or variable.
+function loadSettings(repo, needProject) {
+    const cfg = resolveSonar({ repoRoot: repo });
+    let props = {};
+    // The properties file is optional: absent or unreadable means "no fallback values", not an error.
+    try { props = parseProperties(fs.readFileSync(path.join(repo, PROPS_FILE), 'utf8')); } catch (e) { props = {}; }
+    for (const w of cfg.warnings) console.error(`sonar-triage: warning: ${w}`);
+    let url = cfg.url || props[PROP_URL] || '';
+    const projectKey = cfg.projectKey || props[PROP_PROJECT] || '';
+    const missing = [];
+    if (!url) missing.push(`${CFG_URL} (or ${PROP_URL} in ${PROPS_FILE})`);
+    if (needProject && !projectKey) missing.push(`${CFG_PROJECT} (or ${PROP_PROJECT} in ${PROPS_FILE})`);
+    if (missing.length) {
+        throw new UsageError(`missing ${missing.join(' and ')}. Set it in <repo>/.claude/sdlc-review.json under "sonar" or in ${PROPS_FILE}.`);
+    }
+    let origin;
+    try {
+        const parsed = new URL(url);
+        if (!ALLOWED_PROTOCOLS.includes(parsed.protocol)) throw new Error('protocol');
+        origin = parsed.origin;
+        // fetch refuses a URL with credentials, and the token travels in the header: drop the userinfo.
+        parsed.username = '';
+        parsed.password = '';
+        url = parsed.href;
+    } catch (e) {
+        throw new UsageError(`${CFG_URL} is not a valid http or https URL`);
+    }
+    // A stray CR or LF from a secrets file would be an invalid header value and would defeat the scrub.
+    const token = (process.env[cfg.tokenEnv] || '').trim();
+    if (!token) {
+        // The name comes from the user file and could itself be a pasted token: print it only when it looks like a name.
+        const printable = TOKEN_ENV_NAME_RE.test(cfg.tokenEnv) && !TOKEN_PREFIX_RE.test(cfg.tokenEnv);
+        throw new UsageError(printable ? `environment variable ${cfg.tokenEnv} is not set; it must hold the Sonar token` : GENERIC_TOKEN_ENV);
+    }
+    return { url: url.replace(/\/+$/, ''), origin, projectKey, token };
+}
+
+// Names why a fetch failed: the system code (ECONNREFUSED...), including the first one inside
+// an AggregateError (Node 22 tries each address), else the cause message, else the error name.
+// Args: e (Error from fetch). Returns: string.
+function errorCode(e) {
+    const cause = e.cause;
+    if (cause && cause.code) return cause.code;
+    if (cause && Array.isArray(cause.errors) && cause.errors[0] && cause.errors[0].code) return cause.errors[0].code;
+    return (cause && cause.message) || e.name;
+}
+
+// Sends one request to Sonar. The token goes only in the Authorization header.
+// Args: settings ({ url, token }), method (string), pathAndQuery (string), body (string or undefined).
+// Returns: Promise<object>, the parsed JSON body ({} when empty).
+// Throws SonarError with the status, method and path only: Sonar's own error text is never used.
+async function request(settings, method, pathAndQuery, body) {
+    const headers = { Authorization: `Bearer ${settings.token}` };
+    if (body !== undefined) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    let res;
+    try {
+        // redirect: 'error' so the Authorization header is never replayed to another host.
+        res = await fetch(settings.url + pathAndQuery, { method, headers, body, redirect: 'error' });
+    } catch (e) {
+        throw new SonarError(scrub(`cannot reach Sonar at ${settings.origin}: ${errorCode(e)}`, settings));
+    }
+    let text;
+    try {
+        text = await res.text();
+    } catch (e) {
+        throw new SonarError(scrub(`cannot read the Sonar response from ${settings.origin}: ${errorCode(e)}`, settings));
+    }
+    if (!res.ok) throw new SonarError(scrub(`Sonar returned status ${res.status} for ${method} ${pathAndQuery.split(QUERY_SEP)[0]}`, settings));
+    let json = {};
+    // A non-JSON body is treated as empty, as is valid JSON that is not an object (null, a number).
+    try { json = text ? JSON.parse(text) : {}; } catch (e) { json = {}; }
+    if (!isPlainObject(json)) json = {};
+    return json;
+}
+
+// Reads one file as of HEAD and cuts the snippet around a line.
+// Args: repo (string), file (string, repo-relative), line (number or undefined).
+// Returns: { snippet: string } or { snippet: '', snippetError: string }; never throws.
+function snippetFor(repo, file, line) {
+    if (!Number.isInteger(line)) return { snippet: '', snippetError: 'issue has no line' };
+    try {
+        const text = execFileSync(GIT, ['-C', repo, 'show', `${HEAD_REF}:${file}`],
+            { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: MAX_GIT_OUTPUT });
+        const snippet = snippetAround(text, line);
+        return snippet ? { snippet } : { snippet: '', snippetError: `line ${line} is outside ${file} at HEAD` };
+    } catch (e) {
+        return { snippet: '', snippetError: `cannot read ${file} at HEAD` };
+    }
+}
+
+// Reads the false-positive file.
+// Args: repo (string).
+// Returns: { version, rules } or null when absent. Throws UsageError when it is not valid JSON
+//   or fails fpDocProblem, so a wrong-shape file is never read further or overwritten.
+function readFpFile(repo) {
+    const file = path.join(repo, ...FP_FILE_PARTS);
+    if (!fs.existsSync(file)) return null;
+    let doc;
+    try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+        throw new UsageError(`${file} is not valid JSON; fix it by hand`);
+    }
+    const problem = fpDocProblem(doc);
+    if (problem) throw new UsageError(`${file} has the wrong shape (${problem}); fix it by hand`);
+    return doc;
+}
+
+// fetch subcommand.
+// Args: argv (string[]).
+// Returns: Promise<string>, the result line (already scrubbed JSON).
+async function cmdFetch(argv) {
+    const { flags } = parseFlags(argv, [FLAG_PR, FLAG_REPO], []);
+    const pr = Number(flags[FLAG_PR]);
+    if (!Number.isInteger(pr) || pr < 1) throw new UsageError(`${FLAG_PR} <number> is required`);
+    const repo = flags[FLAG_REPO] || process.cwd();
+    const settings = loadSettings(repo, true);
+    const issues = [];
+    let total = 0;
+    for (let page = 1; page <= MAX_PAGES; page++) {
+        const query = new URLSearchParams({ componentKeys: settings.projectKey, pullRequest: String(pr), resolved: 'false', ps: String(PAGE_SIZE), p: String(page) });
+        const json = await request(settings, 'GET', `${PATH_SEARCH}?${query}`);
+        const got = json.issues === undefined ? [] : json.issues;
+        if (!Array.isArray(got) || !got.every(i => isPlainObject(i) && typeof i.rule === 'string' && typeof i.component === 'string')) throw new SonarError(BAD_RESPONSE);
+        total = json.total ?? (json.paging && json.paging.total) ?? 0;
+        issues.push(...got);
+        const pageSize = json.ps ?? (json.paging && json.paging.pageSize) ?? PAGE_SIZE;
+        if (!got.length || page * pageSize >= total) break;
+    }
+    const fp = readFpFile(repo);
+    const groups = groupIssues(issues, settings.projectKey, fp && Array.isArray(fp.rules) ? fp.rules : [], (file, line) => snippetFor(repo, file, line));
+    // The one choke point: scrub the serialised result as a single string and return that string.
+    return scrub(JSON.stringify({ ok: true, pr, total, groups }), settings);
+}
+
+// record-fp subcommand.
+// Args: argv (string[]).
+// Returns: Promise<object>, the result line.
+async function cmdRecordFp(argv) {
+    const { positional, flags } = parseFlags(argv, [FLAG_REASON, FLAG_REPO], []);
+    if (positional.length !== 1) throw new UsageError('record-fp needs exactly one <rule>');
+    const rule = positional[0].trim();
+    if (!rule) throw new UsageError('<rule> must not be empty');
+    const reason = (flags[FLAG_REASON] || '').trim();
+    if (!reason) throw new UsageError(`${FLAG_REASON} "<text>" is required and must not be empty`);
+    const repo = flags[FLAG_REPO] || process.cwd();
+    const doc = mergeFalsePositive(readFpFile(repo), rule, reason, new Date().toISOString().slice(0, DATE_LENGTH));
+    const file = path.join(repo, ...FP_FILE_PARTS);
+    try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(doc, null, JSON_INDENT) + '\n');
+    } catch (e) {
+        throw new UsageError(`cannot write ${file}: ${e.code || e.message}`);
+    }
+    return { ok: true, rule, rules: doc.rules.length, file: path.join(...FP_FILE_PARTS) };
+}
+
+// mark subcommand: writes to Sonar, so it needs --yes.
+// Args: argv (string[]).
+// Returns: Promise<object>, the result line.
+async function cmdMark(argv) {
+    const { positional, flags } = parseFlags(argv, [FLAG_REPO], [FLAG_YES]);
+    if (positional.length !== 1) throw new UsageError('mark needs exactly one <issueKey>');
+    if (!flags[FLAG_YES]) throw new UsageError(`mark writes to Sonar (marks the issue false positive); pass ${FLAG_YES} once the owner has agreed`);
+    const settings = loadSettings(flags[FLAG_REPO] || process.cwd(), false);
+    const body = new URLSearchParams({ issue: positional[0], transition: TRANSITION_FP }).toString();
+    await request(settings, 'POST', PATH_TRANSITION, body);
+    return { ok: true, issue: positional[0], transition: TRANSITION_FP };
+}
+
+const COMMANDS = { [CMD_FETCH]: cmdFetch, [CMD_RECORD_FP]: cmdRecordFp, [CMD_MARK]: cmdMark };
+
+// Entry point.
+// Args: argv (string[], without node and script).
+// Returns: Promise<number>, the exit code.
+async function main(argv) {
+    const handler = COMMANDS[argv[0]];
+    try {
+        if (!handler) throw new UsageError(`usage: sonar-triage.js <${Object.keys(COMMANDS).join('|')}> ...`);
+        const out = await handler(argv.slice(1));
+        console.log(typeof out === 'string' ? out : JSON.stringify(out));
+        return EXIT_OK;
+    } catch (e) {
+        if (!(e instanceof UsageError) && !(e instanceof SonarError)) throw e;
+        console.error(`sonar-triage: ${e.message}`);
+        return e instanceof SonarError ? EXIT_SONAR : EXIT_USAGE;
+    }
+}
+
+main(process.argv.slice(2)).then(code => { process.exitCode = code; });
