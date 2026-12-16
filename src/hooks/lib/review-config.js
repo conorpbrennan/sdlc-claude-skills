@@ -37,7 +37,7 @@ const DEFAULTS = {
     maxRounds: 2,
     planReview: { source: 'opus', consistency: 'sonnet', cap: 2 },
     orchestrator: { bashNudge: 8 },
-    branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 25000 },
+    branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 25000, maxPassLines: 6000 },
     followupFixes: { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|hotfix|bugfix|revert)\\b', hotFilePercent: 30, fixExcludePattern: 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b' },
 };
 
@@ -213,11 +213,12 @@ function resolvePlanReview({ repoRoot } = {}) {
 // Args:
 //   repoRoot: Repository root.
 // Returns:
-//   { model, maxRounds, maxChangedLines, warnings }: the branch review model,
-//   its round cap and the changed-line cap. Read from the `branchReview`
+//   { model, maxRounds, maxChangedLines, maxPassLines, warnings }: the branch
+//   review model, its round cap, the changed-line cap and the most changed
+//   lines one pass holds when an over-cap review is split. Read from the `branchReview`
 //   section only; the top-level `maxRounds` is not consulted.
 function resolveBranchReview({ repoRoot } = {}) {
-    return resolveSection(repoRoot, 'branchReview', { model: isModel, maxRounds: isPosInt, maxChangedLines: isPosInt });
+    return resolveSection(repoRoot, 'branchReview', { model: isModel, maxRounds: isPosInt, maxChangedLines: isPosInt, maxPassLines: isPosInt });
 }
 
 // Args:
