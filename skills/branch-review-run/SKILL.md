@@ -28,19 +28,39 @@ file. The reviewer criteria file is `<plugin>/agents/code-reviewer.md`.
    - Over the cap: one pass per entry of `groups`, with `<pass scope>` "files
      in <label> only". Pass the group's `files` list in the reviewer scope.
      Each group holds at most `passLines` changed lines, unless it is one file.
-     Then one cross-file pass over all `files`, with
-     `<pass scope>` "all files, interactions across directories only". Each
-     pass is a fresh sub-agent. Run them one after another. A round is the
-     whole set of passes.
+     The group passes are read-only and may run in parallel, at most 4 at once.
+     Each has its own `<report path>`. Each writes a `## Seams` section.
+     The cross-file pass runs last, after every group pass has finished. Its
+     file list is bounded: read the `## Seams` lines of every group report,
+     list the files they name, and pass at most `passFiles` of them (from the
+     plan) as `<pass files>`. `<pass scope>` is "only the files named in the
+     seams, interactions across directories only". If a group report has no
+     seam lines, the cross-file pass has no files and is skipped. Each pass is
+     a fresh sub-agent. A round is the whole set of passes.
+   - `<known findings>`: in the first round it is "none". In a later round run
+     `node <plugin>/src/hooks/branch-review-cli.js known <every report of the
+     last round>` and paste its output. Never fill it in the first round.
 3. Check. The reviewer wrote its report to `<report path>` and already ran
    `check-report` on it. You rerun it as the verdict. Run
    `node <plugin>/src/hooks/branch-review-cli.js check-report <report path>`. The
    verdict is that command's exit code, not the report's own trailer. A report
-   with no valid trailer is FAIL.
+   with no valid trailer is FAIL. A FAIL whose `notRead` list is not empty
+   (the `## Not read` section, files the reviewer was assigned and did not
+   read) dispatches one follow-up pass over those files only, in the same
+   round, with its own `<report path>`. The follow-up covers at most
+   `passFiles` files. There is at most one follow-up per original pass, and it
+   belongs to the pass that listed the files. If the follow-up report itself
+   lists Not read files, the round is FAIL and goes to the owner; no third
+   pass. Files under `## Seams deferred` are not Not read and need no
+   follow-up. The follow-up is checked too.
 4. PASS on every pass: run the `recipe` from the plan verbatim, with `round<n>`
    replaced by the round number. Never compose the marker yourself. Then
    record the round:
-   `node "<plugin>/src/hooks/timing-log.js" review.completed agent=code-reviewer-deep round=<n> scope=branch verdict=PASS`
+   `node "<plugin>/src/hooks/timing-log.js" review.completed agent=code-reviewer-deep round=<n> scope=branch pass=<label> verdict=PASS`
+   with one line for each pass; `<label>` is the group label, `cross-file`,
+   or `single` for a pass over the whole branch. A pass that failed only on
+   `notRead` counts as PASS for the round when its follow-up pass PASSes;
+   otherwise the round is FAIL. The follow-up's label is `<label>+notread`.
    Then stop. Do not commit, push or open the PR.
 5. FAIL: show the findings to the user. Fix only with the user's permission
    (or a standing authorisation), through a fresh fix agent, never the

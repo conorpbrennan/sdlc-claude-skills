@@ -17,6 +17,8 @@
 - .claude-plugin/plugin.json
 - .claude/sdlc-review.json.example
 - README.md
+- skills/branch-review-run/SKILL.md
+- skills/branch-review-run/reviewer-prompt.md
 - src/hooks/branch-review-cli.js
 - src/hooks/lib/branch-report.js
 - src/hooks/lib/branch-review.js
@@ -27,8 +29,22 @@
 - src/hooks/test-branch-review.js
 - src/hooks/test-pre-pr-branch-review.js
 - src/hooks/test-review-config.js
+- src/test-branch-review-skill.js
 
 ## History
+
+- 2026-12-16 `742e48a` — sdlc-review-loop-fixes S2: over-cap groups respect a file limit; excludePaths
+  - .claude-plugin/plugin.json
+  - .claude/sdlc-review.json.example
+  - README.md
+  - src/hooks/branch-review-cli.js
+  - src/hooks/lib/branch-review.js
+  - src/hooks/lib/review-config.js
+  - src/hooks/pre-pr-branch-review.js
+  - src/hooks/test-branch-review-cli.js
+  - src/hooks/test-branch-review.js
+  - src/hooks/test-pre-pr-branch-review.js
+  - src/hooks/test-review-config.js
 
 - 2026-12-16 `1d2dbec` — sdlc-review-loop-fixes S1: check-report lists findings and files not read
   - .claude-plugin/plugin.json

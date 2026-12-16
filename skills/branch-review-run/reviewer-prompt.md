@@ -2,6 +2,15 @@ You are reviewing the branch `<head>` of the repository `<repo>` against the bas
 Your pass scope: <pass scope>.
 Your report file: <report path>.
 
+## Known findings
+
+<known findings>
+
+If this slot says "none", nothing is known yet. Otherwise each line is a
+finding from an earlier pass. These are known.
+Do not report them again unless the fix is wrong.
+Spend your budget on what they do not cover.
+
 ## Goal
 
 Find defects that only show when files are read together. This review is
@@ -63,6 +72,32 @@ alone?
 
 Any other defect that shows only when two or more files are read together.
 
+## Seams
+
+Group pass only. After the seven sections, add a `## Seams` section. Write one
+line for each call or data handoff that leaves your group:
+`path:NN -> path:NN`. Write `None found, checked: X, Y` if nothing leaves the
+group. The cross-file pass reads only the files these lines name.
+
+Cross-file pass only. Read only the files named in the `## Seams` lines of the
+group reports given to you, and no more than <pass files> files. If more files
+are named, take the seams that cross the most directories first. List the
+rest under `## Seams deferred`, one bullet per file, after the findings. That
+section does not change the verdict.
+
+## Not read
+
+Report order: the seven Q sections, then `## Seams` (group pass only), then
+the findings, then `## Seams deferred` (cross-file pass only), then
+`## Not read`.
+
+`## Not read` is for files you were assigned and did not read whole. List each
+one, one bullet per file. Seam files cut by the <pass files> cap are not
+assigned to you: they go under `## Seams deferred`. If you read every assigned
+file, write `None`. Write `None` with no bullet. A bullet is read as a file
+name. A bullet in this section makes the verdict FAIL, and the skill then
+sends one follow-up pass over those files.
+
 ## Evidence rule
 
 Each of the seven sections holds either `file:line` evidence, or a line
@@ -90,8 +125,9 @@ wrappers, `eval`, a forged marker, a path outside the toplevel.
 ## Report file, format and budget
 
 Evidence format. Every evidence token is `path/file.ext:NN` exactly: a
-repo-relative path, a colon, one line number. A range or a bare file name is
-rejected.
+repo-relative path, a colon, one line number. A range such as
+`a.py:249-274` is accepted, and a range counts as its first line. A bare file
+name, `workflow:57` or `(337)` is rejected.
 
 Tool-call budget. Use at most 40 tool calls in this pass. Start writing the
 report by call 30 at the latest, even if some questions then say

@@ -71,6 +71,37 @@ console.log('\nreviewer-prompt.md: report file, format and budget:');
     ok('tells the reviewer to run check-report on it', prompt.includes('branch-review-cli.js check-report <report path>'));
 }
 
+console.log('\nbranch-review loop: seams, not read, known findings:');
+{
+    ok('prompt has Seams, Not read and known-findings slots',
+        prompt.includes('## Seams') && prompt.includes('## Not read') && prompt.includes('<known findings>') &&
+        prompt.includes('Do not report them again unless the fix is wrong') &&
+        prompt.includes('a range counts as its first line') && !prompt.includes('A range or a bare file name is rejected'));
+    ok('SKILL allows parallel group passes and runs the cross-file pass last',
+        skill.includes('at most 4') && skill.includes('in parallel') &&
+        /cross-file pass[^.]*(after|last)/i.test(skill) && skill.includes('passFiles') && skill.includes('## Seams') &&
+        skill.includes('pass=<label>') && !skill.includes('one after another'));
+    ok('SKILL round n>1 fills known findings from branch-review-cli.js known',
+        skill.includes('branch-review-cli.js known') && skill.includes('<known findings>') && /first round[^.]*none/i.test(skill) &&
+        skill.includes('notRead'));
+}
+
+console.log('\nbranch-review loop: bounded Not read follow-up:');
+{
+    const flat = skill.replace(/\s+/g, ' ');
+    const pflat = prompt.replace(/\s+/g, ' ');
+    ok('prompt: seam files cut by the cap go under ## Seams deferred; Not read is for assigned files',
+        prompt.includes('## Seams deferred') && /Not read[^.]*assigned/i.test(pflat) && !/rest under `## Not read`/.test(pflat));
+    ok('SKILL: follow-up covers at most passFiles files, one per original pass, second Not read is FAIL',
+        /follow-up[^.]*at most `passFiles`/.test(flat) && /at most one follow-up per (original )?pass/i.test(flat) &&
+        /follow-up report[^.]*Not read[^.]*FAIL/i.test(flat) && /no third pass/i.test(flat));
+    ok('SKILL step 4: follow-up label is <label>+notread and counts as PASS when it passes',
+        skill.includes('<label>+notread') && /failed only on `?notRead`?[^.]*follow-up[^.]*PASS/i.test(flat));
+    ok('prompt: Not read None has no bullet and the report order is stated',
+        pflat.includes('Write `None` with no bullet. A bullet is read as a file name.') &&
+        /seven[^.]*## Seams[^.]*findings[^.]*## Seams deferred[^.]*## Not read/i.test(pflat));
+}
+
 console.log('\nSKILL.md:');
 {
     const needles = ['branch-review-cli.js', 'check-report', 'maxRounds', 'two-round', 'sdlc:code-reviewer-deep', 'reviewer-prompt.md', 'timing-log.js', '<report path>', 'passLines'];
