@@ -492,6 +492,23 @@ was written. The full suite runs in `/sdlc:verify` and `/commit-prep`.
 Hygiene pytest cost 436 min/week on 19 Oct 2026, 22 min per commit in the
 one large worktree, on the full suite.
 
+The example also has an optional `ruff-sonar-class` check. It runs ruff with
+`--no-fix` and reports only findings on staged lines, so old code in an edited file never blocks a
+commit; a renamed file counts as new (`--no-renames` shows delete plus add), so its old findings show until fixed or the rename is committed alone (`tools/ruff-staged-lines.js` does the filtering; point the path at your
+copy). It maps ruff rules to Sonar findings: SIM117 to S9154 (nested `with`),
+C420 to S7519 (`dict.fromkeys`), C901 and PLR0911/PLR0912/PLR0915 approximate S3776
+(the metrics differ), PT018 to S9073 (composite assert), PT011 (`pytest.raises` without
+`match`). Limits: C901 at 15 (set by `--config 'lint.mccabe.max-complexity = 15'`,
+Sonar's limit; ruff's default of 10 is stricter and would block commits Sonar
+passes); PLR0911, PLR0912, PLR0915 at ruff's defaults (6 returns, 12 branches,
+50 statements). Put it before the `--fix` check: ruff reads the working tree but the
+ranges come from the index, so a `--fix` that removes an unused import shifts rows and
+drops a staged finding. A partially staged file is compared on working-tree rows
+(linting the index blob is the exact fix, not done here). C901, PLR0912 and PLR0915
+report on the `def` row, so a function made complex only by staged lines inside an
+old `def` is not caught. It is repo config, not core sdlc. It does not replace Sonar: Sonar's
+own rules (S1940, S7517 ...) still run on the PR.
+
 The recipe runs pytest with `-n auto --dist loadfile` when xdist imports and
 warns and runs serially otherwise; move any fixed-path fixture (`.db`,
 `.sqlite`, `/tmp/<name>`) to `tmp_path_factory` before a repo opts in.

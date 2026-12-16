@@ -15,6 +15,7 @@
 ## Files involved
 
 - .claude-plugin/plugin.json
+- .claude/hygiene-repos.json.example
 - .claude/sdlc-review.json.example
 - README.md
 - skills/branch-review-run/SKILL.md
@@ -27,11 +28,20 @@
 - src/hooks/test-branch-report.js
 - src/hooks/test-branch-review-cli.js
 - src/hooks/test-branch-review.js
+- src/hooks/test-pre-commit-hygiene.sh
 - src/hooks/test-pre-pr-branch-review.js
 - src/hooks/test-review-config.js
 - src/test-branch-review-skill.js
+- tools/ruff-staged-lines.js
+- tools/test-ruff-staged-lines.js
 
 ## History
+
+- 2026-12-16 `36f4af7` — sdlc-review-loop-fixes S3c: one table fills every reviewer placeholder
+  - .claude-plugin/plugin.json
+  - skills/branch-review-run/SKILL.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - src/test-branch-review-skill.js
 
 - 2026-12-16 `9191b80` — sdlc-review-loop-fixes S3b: close the round-2 gaps in the branch-review skill
   - .claude-plugin/plugin.json
