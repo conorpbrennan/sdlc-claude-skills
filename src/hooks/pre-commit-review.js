@@ -73,6 +73,7 @@ const tddOrder = require('./lib/tdd-order');
 const commitCommand = require('./lib/commit-command');
 const hookOutput = require('./lib/hook-output');
 const gitRead = require('./lib/git-read');
+const commitMessage = require('./lib/commit-message');
 const { cmd, agent, skill } = require('./lib/plugin-names');
 const reviewConfig = require('./lib/review-config');
 const steps = require('./lib/steps');
@@ -753,6 +754,114 @@ function priorCommitIsTestOnly(isAmend, toplevel) {
     return tddOrder.isTestOnlyCommit(paths, readTestDiff([parent, commit], testPaths, cwd).text);
 }
 
+// Does `name` occur in `text` as a whole word (not inside a longer identifier)?
+//
+// Args:
+//   text: the file text.
+//   name: the test name from a `<path>::<name>` ref.
+// Returns:
+//   boolean.
+function containsWholeWord(text, name) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(?<![A-Za-z0-9_])' + escaped + '(?![A-Za-z0-9_])').test(text);
+}
+
+// Check one ref of a declared refactor, in order: a test file; in HEAD; not
+// changed by this commit; the name (if any) present at HEAD. Every git read that
+// fails answers with a problem, which blocks.
+//
+// Args:
+//   ref: {path, name|null}.
+//   changedPaths: paths in the resulting commit.
+//   toplevel: the repository's toplevel.
+// Returns:
+//   string|null: the problem text, or null when the ref holds.
+function refactorRefProblem(ref, changedPaths, toplevel) {
+    const cwd = toplevel || undefined;
+    const prefix = 'Refactor declared, but ';
+    if (!tddOrder.isTestFile(ref.path)) return prefix + ref.path + ' is not a test file.';
+    if (gitRead.gitRead(['cat-file', '-e', 'HEAD:' + ref.path], { cwd }).out === null) {
+        return prefix + ref.path + ' is not in HEAD. Commit the covering test first.';
+    }
+    if (changedPaths.includes(ref.path)) {
+        return prefix + ref.path + ' is changed in this commit. Commit test changes on their own first.';
+    }
+    if (ref.name === null) return null;
+    const blob = gitRead.gitRead(['show', 'HEAD:' + ref.path], { cwd });
+    if (blob.out === null || !containsWholeWord(blob.out, ref.name)) {
+        return prefix + ref.name + ' was not found in ' + ref.path + ' at HEAD.';
+    }
+    return null;
+}
+
+// Find the first declaration among the message texts, or say why there is none.
+//
+// Args:
+//   read: { texts, problem, dynamic } from readCommitMessages.
+// Returns:
+//   {declaration, problem}: `declaration` is the parsed trailer or null; `problem`
+//   is a block message or null. A dynamic message is unknown, so it has neither.
+//   A message that could not be read blocks only when a `Refactor:` line was
+//   already seen in what was read; otherwise the commit stays `no_tests`.
+function findRefactorDeclaration(read) {
+    if (read.dynamic) return { declaration: null, problem: null };
+    const declaration = read.texts.map(tddOrder.parseRefactorDeclaration).find(Boolean) || null;
+    const sawKey = declaration !== null || read.texts.some(tddOrder.looksLikeRefactorDeclaration);
+    if (read.problem && sawKey) {
+        return { declaration: null, problem: 'Refactor declared, but the message could not be read: ' + read.problem + '.' };
+    }
+    if (declaration === null && sawKey) {
+        return { declaration: null, problem: 'Refactor declared but no "covered by" refs were found. ' +
+            'Use: Refactor: <reason>; covered by <test path>' };
+    }
+    if (declaration !== null && declaration.refs.length === 0) {
+        return { declaration: null, problem: 'Refactor declared but no "covered by" refs were found. ' +
+            'Use: Refactor: <reason>; covered by <test path>' };
+    }
+    return { declaration, problem: null };
+}
+
+// A `no_tests` commit may carry a declared refactor naming existing, unchanged
+// tests. The full review still runs (see tddAllowsFastPath in main).
+//
+// Args:
+//   command: the whole commit command.
+//   changedPaths: paths in the resulting commit.
+//   toplevel: the repository's toplevel.
+// Returns:
+//   null when there is no usable declaration (stay `no_tests`), else a gate
+//   result: `continue` with status `declared-refactor`, or a `no_tests` block
+//   carrying `refactorProblem`.
+function declaredRefactorVerdict(command, changedPaths, toplevel) {
+    if (!command || !tddOrder.declaredRefactorEnabled()) return null;
+    const found = findRefactorDeclaration(commitMessage.readCommitMessages(command, { cwd: toplevel || undefined }));
+    const blocked = problem => ({ action: 'block', status: 'no_tests', reason: 'no_tests', refactorProblem: problem });
+    if (found.problem) return blocked(found.problem);
+    if (!found.declaration) return null;
+    for (const ref of found.declaration.refs) {
+        const problem = refactorRefProblem(ref, changedPaths, toplevel);
+        if (problem) return blocked(problem);
+    }
+    const refs = found.declaration.refs.map(r => r.name ? r.path + '::' + r.name : r.path);
+    timingLog.logEvent('tdd.declared_refactor', { refs: refs.length });
+    return { action: 'continue', status: 'declared-refactor', reason: 'status:declared-refactor',
+        refs, declaredReason: found.declaration.reason };
+}
+
+// The reviewer line for a declared refactor. Passing it on to the reviewer is
+// skills/code-review-pre-commit/SKILL.md (S7b).
+//
+// Args:
+//   tddGate: the verdict from evaluateTddOrderGate.
+// Returns:
+//   string: the line plus a trailing space, or '' for any other verdict.
+function declaredRefactorLine(tddGate) {
+    if (tddGate.status !== 'declared-refactor') return '';
+    return 'This commit declares a refactor (' + tddGate.declaredReason + '). Run ' + tddGate.refs.join(', ') +
+        ' on the staged tree; TDD_GATE: FAIL if any fails, or if the diff changes behaviour ' +
+        '(a new branch, a new public name, a changed return). ';
+}
+
 /**
  * The TDD-order verdict for the staged commit.
  *
@@ -760,9 +869,10 @@ function priorCommitIsTestOnly(isAmend, toplevel) {
  * @param {string} transcriptPath Transcript path from the hook input.
  * @param {boolean} isAmend True when the command is an amend.
  * @param {{on: boolean, source: string}} tddState The `tdd-mandate` state from lib/steps.js.
+ * @param {string} [command] The commit command, read for a declared refactor.
  * @returns {{action: string, status?: string, reason?: string}} `continue` or `block`.
  */
-function evaluateTddOrderGate(toplevel, transcriptPath, isAmend, tddState) {
+function evaluateTddOrderGate(toplevel, transcriptPath, isAmend, tddState, command) {
     // On by default, everywhere. This used to require an allowlist at
     // ~/.claude/tdd-order-repos.json, and since that file was never created -- and
     // a read failure yielded an empty list -- the gate never ran anywhere at all.
@@ -828,6 +938,12 @@ function evaluateTddOrderGate(toplevel, transcriptPath, isAmend, tddState) {
     // Two commits, test first: the test is in the commit before, not this one.
     if (result.status === 'no_tests' && priorCommitIsTestOnly(isAmend, toplevel)) {
         return { action: 'continue', reason: 'status:test-committed-first' };
+    }
+    // A declared refactor, only for `no_tests` (code_first is untouched): tests that
+    // exist in HEAD and are unchanged here cover a change that adds none.
+    if (result.status === 'no_tests') {
+        const declared = declaredRefactorVerdict(command, stagedPaths, toplevel);
+        if (declared) return declared;
     }
     if (result.status === 'code_first' || result.status === 'no_tests') {
         return {
@@ -1032,7 +1148,7 @@ function main() {
     // diff the classifier called trivial was approved -- and given a PASS marker --
     // without the mandate ever being asked. No approval below this point may skip
     // it: every fast path also checks that the verdict is `continue`.
-    const tddGate = evaluateTddOrderGate(toplevel, hookData.transcript_path, !!shape.amend, tddState);
+    const tddGate = evaluateTddOrderGate(toplevel, hookData.transcript_path, !!shape.amend, tddState, input);
     timingLog.logEvent('tdd_order_gate', {
         ...hookMeta,
         action: tddGate.action,
@@ -1059,8 +1175,8 @@ function main() {
             reason = 'TDD gate: the TDD check failed (' + tddGate.reason + '), so the commit cannot be checked.';
             remedy = ' Report this; the check is in lib/tdd-order.js.';
         } else if (tddGate.status === 'no_tests') {
-            reason = 'TDD gate: no_tests commit blocked. Impl files were ' +
-                'touched but the test diff adds no non-comment line.';
+            reason = 'TDD gate: no_tests commit blocked. ' + (tddGate.refactorProblem ||
+                'Impl files were touched but the test diff adds no non-comment line.');
             remedy = ' Add a paired test for the change before committing; an empty test file, ' +
                 'blank lines or comments do not count. A test committed on its own in the ' +
                 'commit just before also counts.';
@@ -1085,7 +1201,8 @@ function main() {
     }
     // Review off, TDD passed: approve with no marker and no lock written.
     if (!reviewOn && tddGate.action === 'continue') { endHook('approve', { via: 'step-off' }); approve(); }
-    const tddAllowsFastPath = tddGate.action === 'continue';
+    // A declared refactor always gets the full review: no fast path approves it.
+    const tddAllowsFastPath = tddGate.action === 'continue' && tddGate.status !== 'declared-refactor';
 
     // Classifier: trivial-diff fast path over the staged CODE files only.
     // A read failure (null) is not an empty diff: skip the fast path and let
@@ -1336,7 +1453,7 @@ function main() {
     writeBlockMarker(MARKER_FILE, diffHash, coveragePath, 'review-required: ' + reason.split('\n')[0].slice(0, 120));
     block('review-required', reason,
         'PRE_COMMIT_REVIEW: ' + fastPathSkipNote + 'Run ' + REVIEW_CMD + ' --fresh on the ' +
-        'staged files: ' + fileList + semanticNote + '. ' + testsAddedLine(diffRead.text, policy.max_tests_per_commit) + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
+        'staged files: ' + fileList + semanticNote + '. ' + declaredRefactorLine(tddGate) + testsAddedLine(diffRead.text, policy.max_tests_per_commit) + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
         ' On TDD_GATE: PASS run exactly: ' + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
         TAG_NOTE + '. On TDD_GATE: FAIL do not write the marker. Either way, record the round by running ' +
         'exactly: ' + TIMING_CMD + ' (fill in the placeholders).');

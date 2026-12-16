@@ -1915,6 +1915,61 @@ try {
         }
     }
 
+    // A declared refactor: the implementation changes, the message says which
+    // existing test covers it, and the gate checks the test is real, in HEAD and
+    // untouched. It still gets the full review, which runs that test.
+    console.log('\n[INT] A declared refactor:');
+    const TEST_ADD = { 'tests/test_app.py': 'def test_add():\n    assert app() == 2\n' };
+    const HEAD_WITH_TEST = [{ ...TEST_ADD, ...OTHER_IMPL, ...APP }];
+    const FILE_CMD = { command: 'git commit -F msg.txt' };
+    const declare = refs => 'refactor app\n\nRefactor: pull out a constant; covered by ' + refs + '\n';
+    const cfgOff = path.join(TMP_DIR, 'pcr-declared-refactor-off.json');
+    fs.mkdirSync(TMP_DIR, { recursive: true });
+    fs.writeFileSync(cfgOff, JSON.stringify({ declared_refactor: false }), 'utf-8');
+    const stageTestEdit = dir => {
+        fs.writeFileSync(path.join(dir, 'tests', 'test_app.py'), TEST_ADD['tests/test_app.py'] + '# note\n', 'utf-8');
+        execFileSync('git', ['add', '--', 'tests/test_app.py'], { cwd: dir });
+    };
+    // Delete the loose blob so every read of HEAD:<test> fails.
+    const loseTestBlob = dir => {
+        const sha = execFileSync('git', ['rev-parse', 'HEAD:tests/test_app.py'], { cwd: dir, encoding: 'utf-8' }).trim();
+        fs.rmSync(path.join(dir, '.git', 'objects', sha.slice(0, 2), sha.slice(2)), { force: true });
+    };
+    const NO_TESTS_TEXT = 'Impl files were touched but the test diff adds no non-comment line';
+    for (const [name, message, cmdOpts, env, setup, expectText] of [
+        ['trailer names the HEAD test: full review asked', declare('tests/test_app.py'), FILE_CMD, {}, null, 'declares a refactor'],
+        ['trailer names ::test_add that exists: full review asked', declare('tests/test_app.py::test_add'), FILE_CMD, {}, null, 'declares a refactor'],
+        ['the block asks to run the refs and FAIL on a behaviour change', declare('tests/test_app.py'), FILE_CMD, {}, null, 'TDD_GATE: FAIL if any fails'],
+        ['trailer names ::missing: blocked, names it', declare('tests/test_app.py::missing'), FILE_CMD, {}, null,
+            'Refactor declared, but missing was not found in tests/test_app.py at HEAD.'],
+        ['trailer names a test also changed in the commit: blocked', declare('tests/test_app.py'), FILE_CMD, {}, stageTestEdit,
+            'Refactor declared, but tests/test_app.py is changed in this commit.'],
+        ['trailer names a non-test path: blocked', declare('src/other.py'), FILE_CMD, {}, null,
+            'Refactor declared, but src/other.py is not a test file.'],
+        ['trailer names a test not in HEAD: blocked', declare('tests/test_nope.py'), FILE_CMD, {}, null,
+            'Refactor declared, but tests/test_nope.py is not in HEAD.'],
+        ['trailer whose blob cannot be read: blocked', declare('tests/test_app.py::test_add'), FILE_CMD, {}, loseTestBlob,
+            'Refactor declared, but'],
+        ['no trailer: no_tests as today', 'refactor app\n', FILE_CMD, {}, null, NO_TESTS_TEXT],
+        ['declared_refactor false: no_tests as today', declare('tests/test_app.py'), FILE_CMD,
+            { TDD_MANDATE_CONFIG: cfgOff }, null, NO_TESTS_TEXT],
+        ['a dynamic message with a trailer: no_tests as today', null,
+            { command: 'git commit -m "$(cat <<\'EOF\'\nx\n\n' + declare('tests/test_app.py') + 'EOF\n)"' }, {}, null, NO_TESTS_TEXT],
+    ]) {
+        const dir = buildRepo(HEAD_WITH_TEST);
+        try {
+            if (message !== null) fs.writeFileSync(path.join(dir, 'msg.txt'), message, 'utf-8');
+            if (setup) setup(dir);
+            r = runMandate(env, { ...cmdOpts, cwd: dir });
+            const text = JSON.stringify(r);
+            const wantsFull = expectText === 'declares a refactor' || expectText.startsWith('TDD_GATE');
+            assert(name, text.includes(expectText) && (wantsFull ? !tddBlocked(r) : tddBlocked(r)), true);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
+    fs.rmSync(cfgOff, { force: true });
+
     console.log('\n[UNIT] The marker hash ignores external diff drivers:');
     cleanAll();
     {

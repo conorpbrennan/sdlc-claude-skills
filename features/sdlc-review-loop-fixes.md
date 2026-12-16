@@ -27,7 +27,9 @@
 - src/hooks/lib/commit-message.js
 - src/hooks/lib/lock-drift.js
 - src/hooks/lib/review-config.js
+- src/hooks/lib/tdd-order.js
 - src/hooks/pre-commit-hygiene.js
+- src/hooks/pre-commit-review.js
 - src/hooks/pre-pr-branch-review.js
 - src/hooks/test-branch-report.js
 - src/hooks/test-branch-review-cli.js
@@ -35,13 +37,20 @@
 - src/hooks/test-commit-message.js
 - src/hooks/test-lock-drift.js
 - src/hooks/test-pre-commit-hygiene.sh
+- src/hooks/test-pre-commit-review.js
 - src/hooks/test-pre-pr-branch-review.js
 - src/hooks/test-review-config.js
+- src/hooks/test-tdd-mandate.js
 - src/test-branch-review-skill.js
 - tools/ruff-staged-lines.js
 - tools/test-ruff-staged-lines.js
 
 ## History
+
+- 2026-12-16 `4acf472` — sdlc-review-loop-fixes S6b: readCommitMessages reports dynamic
+  - .claude-plugin/plugin.json
+  - src/hooks/lib/commit-message.js
+  - src/hooks/test-commit-message.js
 
 - 2026-12-16 `8285031` — sdlc-review-loop-fixes S6: one shared reader returns a commit's message text
   - .claude-plugin/plugin.json

@@ -515,6 +515,19 @@ assert('an unreadable diff does not count', tdd.isTestOnlyCommit(['tests/test_ap
     fs.rmSync(dir, { recursive: true, force: true });
 }
 
+console.log('\nparseRefactorDeclaration:');
+for (const [name, text, want] of [
+    ['two refs', 'msg\n\nRefactor: pull out a constant; covered by tests/test_a.py, tests/test_b.py::test_b\n',
+        { reason: 'pull out a constant', refs: [{ path: 'tests/test_a.py', name: null }, { path: 'tests/test_b.py', name: 'test_b' }] }],
+    ['a ::name ref', 'Refactor: merge a with; covered by tests/test_a.py::test_a',
+        { reason: 'merge a with', refs: [{ path: 'tests/test_a.py', name: 'test_a' }] }],
+    ['no semicolon', 'msg\n\nRefactor: pull out a constant covered by tests/test_a.py\n', null],
+    ['trailer not in the last paragraph', 'Refactor: r; covered by tests/test_a.py\n\nmore text\n', null],
+    ['lower-case key', 'msg\n\nrefactor: r; covered by tests/test_a.py\n', null],
+]) {
+    assert(name, tdd.parseRefactorDeclaration(text), want);
+}
+
 console.log('\n=================');
 console.log(`Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
