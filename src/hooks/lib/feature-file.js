@@ -190,6 +190,7 @@ function replaceVerification(content, section) {
 
 module.exports = {
     ACCEPTANCE_HEADING,
+    sectionBounds,
     BLOCKLIST_BRANCHES,
     SOURCE_EXTENSIONS,
     EXCLUDE_PATTERNS,

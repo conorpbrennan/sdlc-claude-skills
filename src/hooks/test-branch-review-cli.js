@@ -28,6 +28,7 @@ const BASH = 'bash';
 const SECTION_COUNT = 7;
 const EVIDENCE = 'Checked it at src/a.js:12 and found the issue.';
 const DEFAULT_CAP = 25000;
+const DEFAULT_PASS_LINES = 6000;
 
 let passed = 0;
 let failed = 0;
@@ -111,10 +112,10 @@ function run(args, cwd, reposFile, extraEnv) {
     return { status: r.status, json, stderr: r.stderr };
 }
 
-// Args: repo - a repository; cap - number. Writes the repo config with that cap.
-function setCap(repo, cap) {
+// Args: repo - a repository; cap - number; passLines - optional number. Writes the repo config with that cap and pass size.
+function setCap(repo, cap, passLines) {
     fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(repo, '.claude', 'sdlc-review.json'), JSON.stringify({ branchReview: { maxChangedLines: cap } }));
+    fs.writeFileSync(path.join(repo, '.claude', 'sdlc-review.json'), JSON.stringify({ branchReview: { maxChangedLines: cap, ...(passLines ? { maxPassLines: passLines } : {}) } }));
 }
 
 // Each setup returns { repo, repos } for one row.
@@ -122,7 +123,7 @@ const plain = n => ({ repo: newRepo(n), repos: null });
 const rows = [
     ['normal branch', () => plain('normal'), EXIT_OK, {
         ok: true, branch: BRANCH, base: BASE_REF, baseSource: 'origin-head', changedLines: 5, files: ['a.js', 'pkg/b.js'],
-        cap: DEFAULT_CAP, overCap: false, groups: [], agent: agent('code-reviewer-deep'), dirty: false, warnings: [],
+        cap: DEFAULT_CAP, passLines: DEFAULT_PASS_LINES, overCap: false, groups: [], agent: agent('code-reviewer-deep'), dirty: false, warnings: [],
     }],
     ['cap 5 and 5 lines is not over', () => {
         const r = newRepo('cap-equal');
@@ -135,7 +136,16 @@ const rows = [
         return { repo: r, repos: null };
     }, EXIT_OK, {
         ok: true, cap: 4, overCap: true,
-        groups: [{ dir: 'a.js', files: ['a.js'], lines: 2 }, { dir: 'pkg', files: ['pkg/b.js'], lines: 3 }],
+        passLines: DEFAULT_PASS_LINES,
+        groups: [{ label: 'mixed files', files: ['a.js', 'pkg/b.js'], lines: 5 }],
+    }],
+    ['cap 4 and passLines 3 split into one group per file', () => {
+        const r = newRepo('pass-lines');
+        setCap(r, 4, 3);
+        return { repo: r, repos: null };
+    }, EXIT_OK, {
+        ok: true, overCap: true, passLines: 3,
+        groups: [{ label: 'mixed files', files: ['a.js'], lines: 2 }, { label: 'pkg', files: ['pkg/b.js'], lines: 3 }],
     }],
     ['config base override without origin/HEAD', () => {
         const r = newRepo('cfg-base');
@@ -199,7 +209,7 @@ console.log('plan, shape and --repo:');
     assert('--repo from another cwd works', [res.status, j.ok, j.toplevel], [EXIT_OK, true, repo]);
     assert('head is the full sha', j.head, git(['rev-parse', 'HEAD'], repo));
     assert('keys', Object.keys(j).sort(), ['agent', 'base', 'baseSource', 'branch', 'cap', 'changedLines', 'dirty', 'files',
-        'groups', 'head', 'markerPath', 'maxRounds', 'model', 'ok', 'overCap', 'recipe', 'toplevel', 'warnings']);
+        'groups', 'head', 'markerPath', 'maxRounds', 'model', 'ok', 'overCap', 'passLines', 'recipe', 'toplevel', 'warnings']);
     assert('markerPath is the branch marker', j.markerPath, markerPaths(repo).branch);
     assert('plan writes nothing', fs.existsSync(j.markerPath), false);
 }

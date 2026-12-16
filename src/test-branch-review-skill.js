@@ -61,9 +61,19 @@ console.log('\nreviewer-prompt.md: a report built from its headings parses:');
     ok('the same report without a trailer fails', parseReport(report.replace(PASS_TRAILER, '')).verdict !== 'PASS');
 }
 
+console.log('\nreviewer-prompt.md: report file, format and budget:');
+{
+    ok('has the section before the trailer', prompt.indexOf('## Report file, format and budget') > 0 &&
+        prompt.indexOf('## Report file, format and budget') < prompt.indexOf('## Trailer'));
+    ok('states the evidence token format', prompt.includes('path/file.ext:NN'));
+    ok('states the tool-call budget and write-by line', prompt.includes('at most 40 tool calls') && prompt.includes('by call 30'));
+    ok('has the <report path> placeholder', prompt.includes('<report path>'));
+    ok('tells the reviewer to run check-report on it', prompt.includes('branch-review-cli.js check-report <report path>'));
+}
+
 console.log('\nSKILL.md:');
 {
-    const needles = ['branch-review-cli.js', 'check-report', 'maxRounds', 'two-round', 'sdlc:code-reviewer-deep', 'reviewer-prompt.md', 'timing-log.js'];
+    const needles = ['branch-review-cli.js', 'check-report', 'maxRounds', 'two-round', 'sdlc:code-reviewer-deep', 'reviewer-prompt.md', 'timing-log.js', '<report path>', 'passLines'];
     for (const n of needles) ok('names ' + n, skill.includes(n));
     ok('has no git hash-object', !skill.includes('git hash-object'));
     ok('has no printf', !skill.includes('printf'));

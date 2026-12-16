@@ -34,6 +34,7 @@ const RANGE_SEPARATOR = '...HEAD';
 const BASE_HINT = 'set `base` in the config entry, or run `git remote set-head origin -a`';
 const HASH_DIFF_ARGS = ['diff', '--no-ext-diff', '--no-textconv', '--text'];
 const SHORT_LEN = 12;
+const MIXED_LABEL = 'mixed files';
 
 // Quotes one shell word in single quotes, the same escaping as `shellQuote` in
 // pre-commit-review.js (which this module does not import).
@@ -101,20 +102,46 @@ function numstat(cwd, base) {
     return entries;
 }
 
-// Args: entries - numstat rows. Returns: [{ dir, files, lines }] by first path
-// component (a root file is its own group, named by the file); `files` is the
-// array of paths, `lines` is added plus removed.
-function groupByTopDir(entries) {
-    const groups = new Map();
+// Args: entries - numstat rows { path, added, removed }, in path order;
+// maxPassLines - the most changed lines one pass should hold.
+// Returns: [{ label, files, lines }]. Consecutive files are packed into a
+// group until the next file would pass maxPassLines; a file over the cap is its
+// own group. `label` is the top-level dir all the group's files share, with
+// " (part n/m)" when that dir fills several groups, else MIXED_LABEL (also for
+// a root file). `files` is the array of paths, `lines` is added plus removed.
+function groupByLines(entries, maxPassLines) {
+    const groups = [];
+    let cur = null;
     for (const e of entries) {
-        const i = e.path.indexOf('/');
-        const dir = i < 0 ? e.path : e.path.slice(0, i);
-        if (!groups.has(dir)) groups.set(dir, { dir, files: [], lines: 0 });
-        const g = groups.get(dir);
-        g.files.push(e.path);
-        g.lines += e.added + e.removed;
+        const n = e.added + e.removed;
+        if (cur === null || (cur.lines + n > maxPassLines && cur.files.length > 0)) {
+            cur = { files: [], lines: 0 };
+            groups.push(cur);
+        }
+        cur.files.push(e.path);
+        cur.lines += n;
     }
-    return [...groups.values()];
+    const dirOf = p => {
+        const i = p.indexOf('/');
+        return i < 0 ? null : p.slice(0, i);
+    };
+    for (const g of groups) {
+        const dirs = new Set(g.files.map(dirOf));
+        g.dir = dirs.size === 1 ? [...dirs][0] : null;
+    }
+    const perDir = new Map();
+    for (const g of groups) perDir.set(g.dir, (perDir.get(g.dir) || 0) + 1);
+    const seen = new Map();
+    return groups.map(g => {
+        let label = MIXED_LABEL;
+        if (g.dir !== null) {
+            const m = perDir.get(g.dir);
+            const k = (seen.get(g.dir) || 0) + 1;
+            seen.set(g.dir, k);
+            label = m > 1 ? g.dir + ' (part ' + k + '/' + m + ')' : g.dir;
+        }
+        return { label, files: g.files, lines: g.lines };
+    });
 }
 
 // Args: cwd; base - a resolved base ref.
@@ -184,7 +211,7 @@ module.exports = {
     readBranch,
     resolveBase,
     numstat,
-    groupByTopDir,
+    groupByLines,
     diffHash,
     markerRecipe,
     readMarker,

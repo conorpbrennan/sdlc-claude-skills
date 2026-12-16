@@ -37,13 +37,15 @@ const DEFAULTS = {
     maxRounds: 2,
     planReview: { source: 'opus', consistency: 'sonnet', cap: 2 },
     orchestrator: { bashNudge: 8 },
-    branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 25000 },
+    branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 25000, maxPassLines: 6000 },
     sonar: { url: '', projectKey: '', tokenEnv: 'SONAR_TOKEN' },
+    verify: { ignorePaths: [] },
     followupFixes: { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|hotfix|bugfix|revert)\\b', hotFilePercent: 30, fixExcludePattern: 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b' },
 };
 
 function isModel(v) { return typeof v === 'string' && MODELS.includes(v); }
 function isPosInt(v) { return Number.isInteger(v) && v >= 1; }
+function isStringArray(v) { return Array.isArray(v) && v.every(x => typeof x === 'string'); }
 function isObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 
 function userConfigPath() {
@@ -195,7 +197,7 @@ function resolveSection(repoRoot, section, spec) {
             d => (isObject(d[section]) ? d[section][key] : undefined),
             spec[key],
             `${section}.${key}`,
-            DEFAULTS[section][key],
+            Array.isArray(DEFAULTS[section][key]) ? DEFAULTS[section][key].slice() : DEFAULTS[section][key],
             warnings).value;
     }
     out.warnings = warnings;
@@ -214,11 +216,12 @@ function resolvePlanReview({ repoRoot } = {}) {
 // Args:
 //   repoRoot: Repository root.
 // Returns:
-//   { model, maxRounds, maxChangedLines, warnings }: the branch review model,
-//   its round cap and the changed-line cap. Read from the `branchReview`
+//   { model, maxRounds, maxChangedLines, maxPassLines, warnings }: the branch
+//   review model, its round cap, the changed-line cap and the most changed
+//   lines one pass holds when an over-cap review is split. Read from the `branchReview`
 //   section only; the top-level `maxRounds` is not consulted.
 function resolveBranchReview({ repoRoot } = {}) {
-    return resolveSection(repoRoot, 'branchReview', { model: isModel, maxRounds: isPosInt, maxChangedLines: isPosInt });
+    return resolveSection(repoRoot, 'branchReview', { model: isModel, maxRounds: isPosInt, maxChangedLines: isPosInt, maxPassLines: isPosInt });
 }
 
 // Args:
@@ -253,6 +256,16 @@ function resolveSonar({ repoRoot } = {}) {
         else out.warnings.push(`${user.path}: sonar.${SONAR_TOKEN_ENV_KEY} ${JSON.stringify(v)} is not valid; ignored`);
     }
     return { url: out.url, projectKey: out.projectKey, tokenEnv: tokenSpec.value, warnings: out.warnings };
+}
+
+// Args:
+//   repoRoot: Repository root.
+// Returns:
+//   { ignorePaths, warnings }: gitignore-lite patterns for untracked files that
+//   /sdlc:verify and the recorder do not count as a dirty tree. An invalid
+//   value (not an array of strings) falls back with a warning.
+function resolveVerify({ repoRoot } = {}) {
+    return resolveSection(repoRoot, 'verify', { ignorePaths: isStringArray });
 }
 
 const MAIN_MODEL_KEY = 'mainModel';
@@ -551,4 +564,4 @@ function setFollowupFixes(key, rawValue) {
     return res.ok ? res : { ...res, kind: SET_KIND_FILE };
 }
 
-module.exports = { SET_KIND_VALUE, resolveSonar, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };
+module.exports = { SET_KIND_VALUE, resolveSonar, resolveVerify, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };

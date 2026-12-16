@@ -1,5 +1,6 @@
 You are reviewing the branch `<head>` of the repository `<repo>` against the base `<base>`.
 Your pass scope: <pass scope>.
+Your report file: <report path>.
 
 ## Goal
 
@@ -85,6 +86,23 @@ command text can never prove what bash will do. A bug in a command shape
 Claude writes is a real finding. A shape Claude would not write is classed
 ADVISORY, and you name it as a gap rather than chase it. Non-goals: quoted
 wrappers, `eval`, a forged marker, a path outside the toplevel.
+
+## Report file, format and budget
+
+Evidence format. Every evidence token is `path/file.ext:NN` exactly: a
+repo-relative path, a colon, one line number. A range or a bare file name is
+rejected.
+
+Tool-call budget. Use at most 40 tool calls in this pass. Start writing the
+report by call 30 at the latest, even if some questions then say
+`None found, checked: ...`. A report that is never written counts as FAIL.
+
+You have no write tool. Write the report with Bash, for example
+`cat > <report path> <<'EOF'` ... `EOF`. `<report path>` is the only file you
+may write; the no-edits rule still holds for the repository. Then run
+`node <plugin>/src/hooks/branch-review-cli.js check-report <report path>`
+yourself. Fix any problem it lists and rerun until it exits 0. End your reply
+with the command's verdict.
 
 ## Trailer
 
