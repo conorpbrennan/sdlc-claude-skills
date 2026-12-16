@@ -14,3 +14,34 @@
 4. `mark <issueKey> --yes` posts the `falsepositive` transition to the fake server, and `mark` without `--yes` exits 2 and makes no request.
 5. `skills/sonar-triage/SKILL.md` has the steps fetch, group, one reader dispatch, verdict table, ask before any write to Sonar or to the false-positive list, and `claude plugin validate .` exits 0.
 6. `bash tools/run-tests.sh` exits 0.
+
+## Files involved
+
+- .claude-plugin/plugin.json
+- .claude/sdlc-review.json.example
+- CLAUDE.md
+- README.md
+- agents/sonar-reader.md
+- skills/sonar-triage/SKILL.md
+- src/hooks/lib/review-config.js
+- src/hooks/test-review-config.js
+- src/test-plugin-layout.js
+- tools/lib/sonar.js
+- tools/sonar-triage.js
+- tools/test-sonar-triage.js
+
+## History
+
+- 2026-12-16 `1f1384f` — sonar-triage: skill, reader agent and tool to triage a PR's Sonar issues; tokenEnv user-file-only
+  - .claude-plugin/plugin.json
+  - .claude/sdlc-review.json.example
+  - CLAUDE.md
+  - README.md
+  - agents/sonar-reader.md
+  - skills/sonar-triage/SKILL.md
+  - src/hooks/lib/review-config.js
+  - src/hooks/test-review-config.js
+  - src/test-plugin-layout.js
+  - tools/lib/sonar.js
+  - tools/sonar-triage.js
+  - tools/test-sonar-triage.js
