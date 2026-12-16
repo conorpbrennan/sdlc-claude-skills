@@ -27,7 +27,7 @@ const EXIT_USAGE = 2;
 const BASH = 'bash';
 const SECTION_COUNT = 7;
 const EVIDENCE = 'Checked it at src/a.js:12 and found the issue.';
-const DEFAULT_CAP = 25000;
+const DEFAULT_CAP = 8000;
 const DEFAULT_PASS_LINES = 6000;
 
 let passed = 0;
@@ -123,7 +123,7 @@ const plain = n => ({ repo: newRepo(n), repos: null });
 const rows = [
     ['normal branch', () => plain('normal'), EXIT_OK, {
         ok: true, branch: BRANCH, base: BASE_REF, baseSource: 'origin-head', changedLines: 5, files: ['a.js', 'pkg/b.js'],
-        cap: DEFAULT_CAP, passLines: DEFAULT_PASS_LINES, overCap: false, groups: [], agent: agent('code-reviewer-deep'), dirty: false, warnings: [],
+        cap: DEFAULT_CAP, passLines: DEFAULT_PASS_LINES, passFiles: 25, excluded: [], overCap: false, groups: [], agent: agent('code-reviewer-deep'), dirty: false, warnings: [],
     }],
     ['cap 5 and 5 lines is not over', () => {
         const r = newRepo('cap-equal');
@@ -208,8 +208,8 @@ console.log('plan, shape and --repo:');
     const j = res.json;
     assert('--repo from another cwd works', [res.status, j.ok, j.toplevel], [EXIT_OK, true, repo]);
     assert('head is the full sha', j.head, git(['rev-parse', 'HEAD'], repo));
-    assert('keys', Object.keys(j).sort(), ['agent', 'base', 'baseSource', 'branch', 'cap', 'changedLines', 'dirty', 'files',
-        'groups', 'head', 'markerPath', 'maxRounds', 'model', 'ok', 'overCap', 'passLines', 'recipe', 'toplevel', 'warnings']);
+    assert('keys', Object.keys(j).sort(), ['agent', 'base', 'baseSource', 'branch', 'cap', 'changedLines', 'dirty', 'excluded', 'files',
+        'groups', 'head', 'markerPath', 'maxRounds', 'model', 'ok', 'overCap', 'passFiles', 'passLines', 'recipe', 'toplevel', 'warnings']);
     assert('markerPath is the branch marker', j.markerPath, markerPaths(repo).branch);
     assert('plan writes nothing', fs.existsSync(j.markerPath), false);
 }

@@ -191,6 +191,46 @@ console.log('\ngroupByLines:');
     assert('every file lands in exactly one group, in path order', groups.flatMap(g => g.files), files.map(f => f.path));
 }
 
+console.log('\ngroupByLines limits:');
+{
+    const row = (p, n) => ({ path: p, added: n, removed: 0 });
+    const many = Array.from({ length: 30 }, (_, i) => row('d/f' + String(i).padStart(2, '0'), 1));
+    const table = [
+        ['30 one-line files, file limit 25', many, 6000, 25, [25, 5]],
+        ['one 9000-line file stays one group', [row('d/big', 9000)], 6000, 25, [1]],
+        ['3 small files', [row('d/a', 1), row('d/b', 1), row('d/c', 1)], 6000, 25, [3]],
+    ];
+    for (const [name, rows, lines, files, want] of table) {
+        assert('groupByLines limits: ' + name, br.groupByLines(rows, lines, files).map(g => g.files.length), want);
+    }
+}
+
+console.log('\nexcludePaths:');
+{
+    const d = newRepo();
+    write(d, 'src/a.js', 'a\n');
+    write(d, 'run/r1.md', 'one\n');
+    commit(d, 'first');
+    const ex = ['run/**'];
+    const before = br.diffHash(d, 'origin/main', ex);
+    write(d, 'run/r2.md', 'two\nthree\n');
+    commit(d, 'report');
+    assert('excludePaths drop run/** from numstat and from diffHash',
+        [br.numstat(d, 'origin/main', ex).map(r => r.path), br.diffHash(d, 'origin/main', ex) === before,
+            br.diffHash(d, 'origin/main') === before],
+        [['src/a.js'], true, false]);
+    const safe = br.diffHash(d, 'origin/main');
+    assert('excludePaths entries starting with - or : never reach git',
+        [br.diffHash(d, 'origin/main', ['--output=x', ':(top)src', '']) === safe, fs.existsSync(path.join(d, 'x'))], [true, false]);
+    const marker = path.join(sb, 'ex-marker');
+    execFileSync('bash', ['-c', br.markerRecipe({ toplevel: markerPaths(d).toplevel, markerPath: marker, base: 'origin/main', tag: 't', excludes: ex })], { cwd: d });
+    assert('markerRecipe with excludes writes the diffHash with the same excludes',
+        fs.readFileSync(marker, 'utf-8').split('\n')[2], br.diffHash(d, 'origin/main', ex));
+    assert('checkFresh with the same excludes is fresh, without them stale',
+        [br.checkFresh({ cwd: d, base: 'origin/main', markerFile: marker, excludes: ex }).state,
+            br.checkFresh({ cwd: d, base: 'origin/main', markerFile: marker }).state], ['fresh', 'stale']);
+}
+
 fs.rmSync(sb, { recursive: true, force: true });
 
 console.log('\n===================');

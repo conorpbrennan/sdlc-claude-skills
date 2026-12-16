@@ -242,14 +242,14 @@ assert('sonar bad url falls back, good key kept', [sonarBad.url, sonarBad.projec
 assert('sonar bad url warns once', sonarBad.warnings.length, 1);
 
 console.log('\nbranchReview table:');
-const BR_DEFAULTS = { model: 'opus', maxRounds: 2, maxChangedLines: 25000, maxPassLines: 6000 };
+const BR_DEFAULTS = { model: 'opus', maxRounds: 2, maxChangedLines: 8000, maxPassLines: 6000, maxPassFiles: 25, excludePaths: [] };
 const BR_ROWS = [
     { name: 'no files: defaults', user: null, repo: null, want: BR_DEFAULTS, warns: 0 },
     { name: 'user sets the cap', user: { branchReview: { maxChangedLines: 40000 } }, repo: null, want: { ...BR_DEFAULTS, maxChangedLines: 40000 }, warns: 0 },
     { name: 'repo overrides user, user fills the gap',
         user: { branchReview: { model: 'sonnet', maxChangedLines: 40000 } },
         repo: { branchReview: { maxChangedLines: 9000 } },
-        want: { model: 'sonnet', maxRounds: 2, maxChangedLines: 9000, maxPassLines: 6000 }, warns: 0 },
+        want: { ...BR_DEFAULTS, model: 'sonnet', maxChangedLines: 9000 }, warns: 0 },
     { name: 'user sets the pass size', user: { branchReview: { maxPassLines: 3000 } }, repo: null, want: { ...BR_DEFAULTS, maxPassLines: 3000 }, warns: 0 },
     { name: 'maxPassLines 0 falls back with one warning', user: null, repo: { branchReview: { maxPassLines: 0 } }, want: BR_DEFAULTS, warns: 1 },
     { name: 'maxPassLines string falls back with one warning', user: null, repo: { branchReview: { maxPassLines: '600' } }, want: BR_DEFAULTS, warns: 1 },
@@ -259,13 +259,20 @@ const BR_ROWS = [
     { name: 'model gpt falls back with one warning', user: null, repo: { branchReview: { model: 'gpt' } }, want: BR_DEFAULTS, warns: 1 },
     { name: 'top-level maxRounds does not leak in', user: { maxRounds: 7 }, repo: null, want: BR_DEFAULTS, warns: 0 },
 ];
+BR_ROWS.push(
+    { name: 'user sets maxPassFiles and excludePaths', user: { branchReview: { maxPassFiles: 10, excludePaths: ['run/**'] } }, repo: null, want: { ...BR_DEFAULTS, maxPassFiles: 10, excludePaths: ['run/**'] }, warns: 0 },
+    { name: 'maxPassFiles 0 falls back with one warning', user: null, repo: { branchReview: { maxPassFiles: 0 } }, want: BR_DEFAULTS, warns: 1 },
+    { name: 'excludePaths entry starting with - is rejected', user: null, repo: { branchReview: { excludePaths: ['-x'] } }, want: BR_DEFAULTS, warns: 1 },
+    { name: 'excludePaths entry starting with : is rejected', user: null, repo: { branchReview: { excludePaths: ['run/**', ':(top)x'] } }, want: BR_DEFAULTS, warns: 1 },
+    { name: 'excludePaths string falls back with one warning', user: null, repo: { branchReview: { excludePaths: 'run/**' } }, want: BR_DEFAULTS, warns: 1 },
+);
 BR_ROWS.forEach((row, i) => {
     const repo = newRepo('repoBR' + i);
     if (row.user) writeUserCfg(row.user); else clearUserCfg();
     if (row.repo) writeRepoCfg(repo, row.repo);
     const r = cfg.resolveBranchReview({ repoRoot: repo });
-    assert('branchReview: ' + row.name, [r.model, r.maxRounds, r.maxChangedLines, r.maxPassLines, r.warnings.length],
-        [row.want.model, row.want.maxRounds, row.want.maxChangedLines, row.want.maxPassLines, row.warns]);
+    assert(row.name === BR_ROWS[0].name ? 'branchReview maxPassFiles and excludePaths resolve with defaults' : 'branchReview: ' + row.name, [r.model, r.maxRounds, r.maxChangedLines, r.maxPassLines, r.maxPassFiles, r.excludePaths, r.warnings.length],
+        [row.want.model, row.want.maxRounds, row.want.maxChangedLines, row.want.maxPassLines, row.want.maxPassFiles, row.want.excludePaths, row.warns]);
 });
 clearUserCfg();
 

@@ -224,8 +224,14 @@ on|off|status` lists or unlists the current repo in
 `~/.claude/branch-review-repos.json`; the step switch is
 `/sdlc:steps off branch-review`. Settings are the `branchReview` keys in
 `sdlc-review.json`: `model` (opus), `maxRounds` (2), `maxChangedLines`
-(25000) and `maxPassLines` (6000, the most changed lines in one pass of an
-over-cap review).
+(8000), `maxPassLines` (6000, the most changed lines in one pass of an
+over-cap review), `maxPassFiles` (25, the most files in one pass; more files
+than this also makes a review over-cap) and `excludePaths` (default none;
+glob patterns left out of the plan, the review and the marker hash, for
+example `run/**`; an entry may not start with `-` or `:`). The defaults come
+from PR 47: its groups held 15,591 lines in one 114-file pass, which ran out
+of turns and left no report, while a 9,900-line pass finished; its `run/`
+reports (5,424 lines) were not code.
 
 ### `code-review-implementer`
 `[all|critical|important|advisory|<item-numbers>]`
@@ -471,7 +477,7 @@ Main-session model. `mainModel` (`haiku`, `sonnet` or `opus`) in `~/.claude/sdlc
 ## Configuration
 
 ### `~/.claude/sdlc-review.json`
-Model steering: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`), `orchestrator.bashNudge`, path `rules`, `mainModel`, `fableAccess` and `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)). A repo file `<repo>/.claude/sdlc-review.json` layers over it, except `mainModel` and `fableAccess`, which are read from the user file only. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
+Model steering: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`, `maxPassFiles`, `excludePaths`), `orchestrator.bashNudge`, path `rules`, `mainModel`, `fableAccess` and `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)). A repo file `<repo>/.claude/sdlc-review.json` layers over it, except `mainModel` and `fableAccess`, which are read from the user file only. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
 
 ### `~/.claude/hygiene-repos.json`
 Per-repo opt-in for the hygiene gate: `setup` shell lines plus a list of

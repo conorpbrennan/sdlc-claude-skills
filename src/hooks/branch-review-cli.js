@@ -121,7 +121,10 @@ function plan(flags) {
     const base = resolveBase(toplevel, cfgBase.base);
     if (base.ref === null) return failure(base.error);
 
-    const rows = numstat(toplevel, base.ref);
+    const review = resolveBranchReview({ repoRoot: toplevel });
+    warnings.push(...review.warnings);
+    const excludes = review.excludePaths;
+    const rows = numstat(toplevel, base.ref, excludes);
     if (rows === null) return failure('could not read the diff against ' + base.ref);
     if (rows.length === 0) return failure('no changes ahead of ' + base.ref);
 
@@ -130,10 +133,8 @@ function plan(flags) {
     const status = gitRead(['status', '--porcelain'], { cwd: toplevel });
     if (status.out === null) return failure('could not read the tree status: ' + status.error);
 
-    const review = resolveBranchReview({ repoRoot: toplevel });
-    warnings.push(...review.warnings);
     const changedLines = rows.reduce((n, r) => n + r.added + r.removed, 0);
-    const overCap = changedLines > review.maxChangedLines;
+    const overCap = changedLines > review.maxChangedLines || rows.length > review.maxPassFiles;
     const markerPath = markerPaths(toplevel).branch;
     return {
         ok: true,
@@ -146,13 +147,15 @@ function plan(flags) {
         files: rows.map(r => r.path),
         cap: review.maxChangedLines,
         overCap,
-        groups: overCap ? groupByLines(rows, review.maxPassLines) : [],
+        groups: overCap ? groupByLines(rows, review.maxPassLines, review.maxPassFiles) : [],
         passLines: review.maxPassLines,
+        passFiles: review.maxPassFiles,
+        excluded: excludes,
         maxRounds: review.maxRounds,
         model: review.model,
         agent: agent(REVIEWER),
         markerPath,
-        recipe: markerRecipe({ toplevel, markerPath, base: base.ref, tag: RECIPE_TAG }),
+        recipe: markerRecipe({ toplevel, markerPath, base: base.ref, tag: RECIPE_TAG, excludes }),
         dirty: status.out.trim() !== '',
         warnings,
     };

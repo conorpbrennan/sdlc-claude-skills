@@ -272,6 +272,21 @@ try {
         assert('next call approves', run(sub, PR_COMMAND, config).json, APPROVE);
     }
 
+    console.log('(c2) excludePaths in the repo config: the recipe and the gate hash the same bytes');
+    {
+        const dir = newRepo('exclude', null);
+        fs.mkdirSync(path.join(dir, '.claude'));
+        fs.writeFileSync(path.join(dir, '.claude', 'sdlc-review.json'), JSON.stringify({ branchReview: { excludePaths: ['run/**'] } }));
+        const config = listedMode(dir, ENFORCE);
+        const line = reasonOf(run(dir, PR_COMMAND, config)).split('\n').find(l => l.startsWith('printf '));
+        const ran = spawnSync('sh', ['-c', line], { cwd: dir, encoding: 'utf-8' });
+        fs.mkdirSync(path.join(dir, 'run'));
+        fs.writeFileSync(path.join(dir, 'run', 'report.md'), 'late report\n');
+        git(['add', '-A', 'run'], dir);
+        git(['commit', '-q', '-m', 'report'], dir);
+        assert('gate and recipe agree with excludePaths set', [ran.status, run(dir, PR_COMMAND, config).json], [0, APPROVE]);
+    }
+
     console.log('(d) crash: a truncated lib file denies in both modes');
     {
         const tree = path.join(SCRATCH, 'crash-tree');

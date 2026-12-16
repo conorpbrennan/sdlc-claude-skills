@@ -35,6 +35,7 @@ const BASE_HINT = 'set `base` in the config entry, or run `git remote set-head o
 const HASH_DIFF_ARGS = ['diff', '--no-ext-diff', '--no-textconv', '--text'];
 const SHORT_LEN = 12;
 const MIXED_LABEL = 'mixed files';
+const EXCLUDE_MAGIC = ':(top,exclude,glob)';
 
 // Quotes one shell word in single quotes, the same escaping as `shellQuote` in
 // pre-commit-review.js (which this module does not import).
@@ -81,12 +82,28 @@ function resolveBase(cwd, configBase) {
     return { ref, source, error: null };
 }
 
-// Args: cwd; base - a resolved base ref.
+// Args: p - an excludePaths entry. Returns: true when it is a non-empty string
+// that does not start with "-" or ":" and holds no NUL or newline. The
+// pathspec is built as `:(top,exclude,glob)<p>`, so a leading "-" is never an
+// option; the check keeps a stray option or extra pathspec magic out of the config.
+function isSafeExclude(p) {
+    return typeof p === 'string' && p !== '' && !/^[-:]/.test(p) && !/[\0\n]/.test(p);
+}
+
+// Args: excludes - excludePaths entries (default none).
+// Returns: the pathspec list every hash and numstat uses: HASH_EXCLUDE_PATHSPECS
+// then one `:(top,exclude,glob)<p>` per safe entry. Unsafe entries are dropped.
+// Every caller builds its pathspecs here so they all hash the same bytes.
+function hashPathspecs(excludes = []) {
+    return [...HASH_EXCLUDE_PATHSPECS, ...excludes.filter(isSafeExclude).map(p => EXCLUDE_MAGIC + p)];
+}
+
+// Args: cwd; base - a resolved base ref; excludes - excludePaths entries.
 // Returns: [{ path, added, removed }] for the branch diff, or null on a read
 // error. A binary row (`-`) counts 0 lines.
-function numstat(cwd, base) {
+function numstat(cwd, base, excludes = []) {
     const r = gitRead(
-        ['diff', '--numstat', '-z', '--no-renames', base + RANGE_SEPARATOR, '--', ...HASH_EXCLUDE_PATHSPECS],
+        ['diff', '--numstat', '-z', '--no-renames', base + RANGE_SEPARATOR, '--', ...hashPathspecs(excludes)],
         { cwd });
     if (r.out === null) return null;
     const entries = [];
@@ -103,54 +120,71 @@ function numstat(cwd, base) {
 }
 
 // Args: entries - numstat rows { path, added, removed }, in path order;
-// maxPassLines - the most changed lines one pass should hold.
-// Returns: [{ label, files, lines }]. Consecutive files are packed into a
-// group until the next file would pass maxPassLines; a file over the cap is its
-// own group. `label` is the top-level dir all the group's files share, with
-// " (part n/m)" when that dir fills several groups, else MIXED_LABEL (also for
-// a root file). `files` is the array of paths, `lines` is added plus removed.
-function groupByLines(entries, maxPassLines) {
+// maxPassLines - the most changed lines one pass should hold;
+// maxPassFiles - the most files one pass should hold.
+// Returns: [{ files, lines }]. Consecutive files fill a group until the next
+// file would pass either limit; a file over the line limit is its own group.
+function packGroups(entries, maxPassLines, maxPassFiles) {
     const groups = [];
     let cur = null;
     for (const e of entries) {
         const n = e.added + e.removed;
-        if (cur === null || (cur.lines + n > maxPassLines && cur.files.length > 0)) {
+        const full = cur !== null && cur.files.length > 0 &&
+            (cur.lines + n > maxPassLines || cur.files.length >= maxPassFiles);
+        if (cur === null || full) {
             cur = { files: [], lines: 0 };
             groups.push(cur);
         }
         cur.files.push(e.path);
         cur.lines += n;
     }
+    return groups;
+}
+
+// Args: groups - [{ files, lines }]. Returns: [{ label, files, lines }].
+// `label` is the top-level dir all the group's files share, with " (part n/m)"
+// when that dir fills several groups, else MIXED_LABEL (also for a root file).
+function labelGroups(groups) {
     const dirOf = p => {
         const i = p.indexOf('/');
         return i < 0 ? null : p.slice(0, i);
     };
-    for (const g of groups) {
-        const dirs = new Set(g.files.map(dirOf));
-        g.dir = dirs.size === 1 ? [...dirs][0] : null;
-    }
+    const dirs = groups.map(g => {
+        const set = new Set(g.files.map(dirOf));
+        return set.size === 1 ? [...set][0] : null;
+    });
     const perDir = new Map();
-    for (const g of groups) perDir.set(g.dir, (perDir.get(g.dir) || 0) + 1);
+    for (const d of dirs) perDir.set(d, (perDir.get(d) || 0) + 1);
     const seen = new Map();
-    return groups.map(g => {
+    return groups.map((g, i) => {
+        const dir = dirs[i];
         let label = MIXED_LABEL;
-        if (g.dir !== null) {
-            const m = perDir.get(g.dir);
-            const k = (seen.get(g.dir) || 0) + 1;
-            seen.set(g.dir, k);
-            label = m > 1 ? g.dir + ' (part ' + k + '/' + m + ')' : g.dir;
+        if (dir !== null) {
+            const m = perDir.get(dir);
+            const k = (seen.get(dir) || 0) + 1;
+            seen.set(dir, k);
+            label = m > 1 ? dir + ' (part ' + k + '/' + m + ')' : dir;
         }
         return { label, files: g.files, lines: g.lines };
     });
 }
 
-// Args: cwd; base - a resolved base ref.
+// Args: entries - numstat rows { path, added, removed }, in path order;
+// maxPassLines - the most changed lines one pass should hold;
+// maxPassFiles - the most files one pass should hold (default no limit).
+// Returns: [{ label, files, lines }], see packGroups and labelGroups. `files` is
+// the array of paths, `lines` is added plus removed.
+function groupByLines(entries, maxPassLines, maxPassFiles = Infinity) {
+    return labelGroups(packGroups(entries, maxPassLines, maxPassFiles));
+}
+
+// Args: cwd; base - a resolved base ref; excludes - excludePaths entries.
 // Returns: the SHA-1 of the branch diff as a git blob hash, or null on a read
 // error. Equal to the shell pipeline in markerRecipe in a SHA-1 repository; in a
 // SHA-256 repository the two differ and no marker matches (fails closed).
-function diffHash(cwd, base) {
+function diffHash(cwd, base, excludes = []) {
     const r = gitRead(
-        [...HASH_DIFF_ARGS, base + RANGE_SEPARATOR, '--', ...HASH_EXCLUDE_PATHSPECS],
+        [...HASH_DIFF_ARGS, base + RANGE_SEPARATOR, '--', ...hashPathspecs(excludes)],
         { cwd, raw: true });
     if (r.out === null) return null;
     const buf = Buffer.isBuffer(r.out) ? r.out : Buffer.from(r.out);
@@ -160,15 +194,15 @@ function diffHash(cwd, base) {
         .digest('hex');
 }
 
-// Args: { toplevel, markerPath, base, tag } - all strings.
+// Args: { toplevel, markerPath, base, tag } - strings; excludes - excludePaths entries.
 // Returns: one shell line that recomputes HEAD and the diff hash at write time and
 // writes `PASS\n<head>\n<hash>\n<tag>` to markerPath. Every value is single-quoted.
-function markerRecipe({ toplevel, markerPath, base, tag }) {
+function markerRecipe({ toplevel, markerPath, base, tag, excludes = [] }) {
     const top = shellQuote(toplevel);
-    const excludes = HASH_EXCLUDE_PATHSPECS.map(shellQuote).join(' ');
+    const specs = hashPathspecs(excludes).map(shellQuote).join(' ');
     const head = '"$(git -C ' + top + ' rev-parse HEAD)"';
     const hash = '"$(git -C ' + top + ' ' + HASH_DIFF_ARGS.join(' ') + ' ' +
-        shellQuote(base + RANGE_SEPARATOR) + ' -- ' + excludes +
+        shellQuote(base + RANGE_SEPARATOR) + ' -- ' + specs +
         ' | git -C ' + top + ' hash-object --stdin)"';
     return "printf 'PASS\\n%s\\n%s\\n%s' " + head + ' ' + hash + ' ' + shellQuote(tag) +
         ' > ' + shellQuote(markerPath);
@@ -189,16 +223,16 @@ function readMarker(file) {
     return { head: lines[1], diff: lines[2], tag: lines[3] || '' };
 }
 
-// Args: { cwd, base, markerFile }. Returns: { state, detail } with state one of
+// Args: { cwd, base, markerFile, excludes }. Returns: { state, detail } with state one of
 // STATE. Order: numstat unreadable is ERROR; no rows is EMPTY; no marker is
 // MISSING; hash unreadable is ERROR; a differing hash is STALE; else FRESH.
-function checkFresh({ cwd, base, markerFile }) {
-    const rows = numstat(cwd, base);
+function checkFresh({ cwd, base, markerFile, excludes = [] }) {
+    const rows = numstat(cwd, base, excludes);
     if (rows === null) return { state: STATE.ERROR, detail: 'could not read the diff against ' + base };
     if (rows.length === 0) return { state: STATE.EMPTY, detail: 'no changes ahead of ' + base };
     const marker = markerFile ? readMarker(markerFile) : null;
     if (!marker) return { state: STATE.MISSING, detail: 'no branch review marker' };
-    const hash = diffHash(cwd, base);
+    const hash = diffHash(cwd, base, excludes);
     if (hash === null) return { state: STATE.ERROR, detail: 'could not hash the diff against ' + base };
     const at = ' (reviewed at ' + marker.head.slice(0, SHORT_LEN) + ')';
     if (hash !== marker.diff) return { state: STATE.STALE, detail: 'the branch diff changed since the review' + at };
@@ -210,6 +244,8 @@ module.exports = {
     RECIPE_TAG,
     readBranch,
     resolveBase,
+    isSafeExclude,
+    hashPathspecs,
     numstat,
     groupByLines,
     diffHash,

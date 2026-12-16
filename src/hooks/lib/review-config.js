@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const { matchesAnyGlob } = require('./diff-classifier.js');
+const { isSafeExclude } = require('../lib/branch-review.js');
 
 const CONFIG_NAME = 'sdlc-review.json';
 const USER_CONFIG_ENV = 'SDLC_REVIEW_CONFIG_USER';
@@ -37,7 +38,7 @@ const DEFAULTS = {
     maxRounds: 2,
     planReview: { source: 'opus', consistency: 'sonnet', cap: 2 },
     orchestrator: { bashNudge: 8 },
-    branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 25000, maxPassLines: 6000 },
+    branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 8000, maxPassLines: 6000, maxPassFiles: 25, excludePaths: [] },
     sonar: { url: '', projectKey: '', tokenEnv: 'SONAR_TOKEN' },
     verify: { ignorePaths: [] },
     followupFixes: { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|hotfix|bugfix|revert)\\b', hotFilePercent: 30, fixExcludePattern: 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b' },
@@ -46,6 +47,9 @@ const DEFAULTS = {
 function isModel(v) { return typeof v === 'string' && MODELS.includes(v); }
 function isPosInt(v) { return Number.isInteger(v) && v >= 1; }
 function isStringArray(v) { return Array.isArray(v) && v.every(x => typeof x === 'string'); }
+// A list of excludePaths: strings that are not empty, do not start with "-" or ":",
+// and hold no NUL or newline (isSafeExclude in branch-review.js).
+function isExcludePathList(v) { return Array.isArray(v) && v.every(isSafeExclude); }
 function isObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 
 function userConfigPath() {
@@ -216,12 +220,13 @@ function resolvePlanReview({ repoRoot } = {}) {
 // Args:
 //   repoRoot: Repository root.
 // Returns:
-//   { model, maxRounds, maxChangedLines, maxPassLines, warnings }: the branch
+//   { model, maxRounds, maxChangedLines, maxPassLines, maxPassFiles, excludePaths, warnings }: the branch
 //   review model, its round cap, the changed-line cap and the most changed
-//   lines one pass holds when an over-cap review is split. Read from the `branchReview`
+//   lines and files one pass holds when an over-cap review is split, and the
+//   pathspec patterns left out of the review and the marker hash. Read from the `branchReview`
 //   section only; the top-level `maxRounds` is not consulted.
 function resolveBranchReview({ repoRoot } = {}) {
-    return resolveSection(repoRoot, 'branchReview', { model: isModel, maxRounds: isPosInt, maxChangedLines: isPosInt, maxPassLines: isPosInt });
+    return resolveSection(repoRoot, 'branchReview', { model: isModel, maxRounds: isPosInt, maxChangedLines: isPosInt, maxPassLines: isPosInt, maxPassFiles: isPosInt, excludePaths: isExcludePathList });
 }
 
 // Args:

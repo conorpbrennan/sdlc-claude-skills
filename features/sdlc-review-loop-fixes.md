@@ -15,11 +15,24 @@
 ## Files involved
 
 - .claude-plugin/plugin.json
+- .claude/sdlc-review.json.example
+- README.md
 - src/hooks/branch-review-cli.js
 - src/hooks/lib/branch-report.js
+- src/hooks/lib/branch-review.js
+- src/hooks/lib/review-config.js
+- src/hooks/pre-pr-branch-review.js
 - src/hooks/test-branch-report.js
 - src/hooks/test-branch-review-cli.js
+- src/hooks/test-branch-review.js
+- src/hooks/test-pre-pr-branch-review.js
+- src/hooks/test-review-config.js
 
 ## History
 
-<!-- populated on commit -->
+- 2026-12-16 `1d2dbec` — sdlc-review-loop-fixes S1: check-report lists findings and files not read
+  - .claude-plugin/plugin.json
+  - src/hooks/branch-review-cli.js
+  - src/hooks/lib/branch-report.js
+  - src/hooks/test-branch-report.js
+  - src/hooks/test-branch-review-cli.js
