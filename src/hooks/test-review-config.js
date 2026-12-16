@@ -247,6 +247,28 @@ BR_ROWS.forEach((row, i) => {
 });
 clearUserCfg();
 
+console.log('\nresolveVerify table:');
+const VERIFY_ROWS = [
+    { name: 'neither file', user: null, repo: null, want: [], warns: 0 },
+    { name: 'repo list', user: null, repo: { verify: { ignorePaths: ['*.log'] } }, want: ['*.log'], warns: 0 },
+    { name: 'user list', user: { verify: { ignorePaths: ['out/'] } }, repo: null, want: ['out/'], warns: 0 },
+    { name: 'repo beats user', user: { verify: { ignorePaths: ['out/'] } }, repo: { verify: { ignorePaths: ['*.log'] } }, want: ['*.log'], warns: 0 },
+    { name: 'string falls back with one warning', user: null, repo: { verify: { ignorePaths: '*.log' } }, want: [], warns: 1 },
+    { name: 'non-string element falls back with one warning', user: null, repo: { verify: { ignorePaths: ['a', 3] } }, want: [], warns: 1 },
+    { name: 'invalid repo falls to the user list', user: { verify: { ignorePaths: ['out/'] } }, repo: { verify: { ignorePaths: 7 } }, want: ['out/'], warns: 1 },
+];
+VERIFY_ROWS.forEach((row, i) => {
+    const repo = newRepo('repoVR' + i);
+    if (row.user) writeUserCfg(row.user); else clearUserCfg();
+    if (row.repo) writeRepoCfg(repo, row.repo);
+    const r = cfg.resolveVerify({ repoRoot: repo });
+    assert('verify: ' + row.name, [r.ignorePaths, r.warnings.length], [row.want, row.warns]);
+});
+clearUserCfg();
+const vDefault = cfg.resolveVerify({ repoRoot: newRepo('repoVRmut') });
+vDefault.ignorePaths.push('x');
+assert('verify: mutating a result does not change DEFAULTS', cfg.DEFAULTS.verify.ignorePaths, []);
+
 console.log('\nresolveFableAccess table:');
 const FM = cfg.FABLE_MODES;
 const FK = cfg.FABLE_ACCESS_KEY;

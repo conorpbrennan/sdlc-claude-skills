@@ -201,6 +201,24 @@ try {
         assert('no marker', exists(markerFile(dir)), false);
         assert('record unchanged', read(dir, RECORD_REL), RECORD_WITH_ACCEPTANCE);
     }
+
+    console.log('(k) verify.ignorePaths covers untracked files only');
+    {
+        const dir = newRepo('k', RECORD_WITH_ACCEPTANCE);
+        fs.mkdirSync(path.join(dir, '.claude'));
+        fs.writeFileSync(path.join(dir, '.claude', 'sdlc-review.json'),
+            JSON.stringify({ verify: { ignorePaths: ['*.log', '.claude/'] } }));
+        fs.writeFileSync(path.join(dir, 'daily.log'), 'x\n');
+        const env = { SDLC_REVIEW_CONFIG_USER: path.join(SCRATCH, 'no-user-config.json') };
+        const ok = run(dir, PASS_REPORT, env);
+        assert('untracked daily.log no longer refuses: exit 0', ok.status, 0);
+        git(['add', 'daily.log'], dir);
+        git(['commit', '-q', '-m', 'track the log'], dir);
+        fs.writeFileSync(path.join(dir, 'daily.log'), 'y\n');
+        const bad = run(dir, PASS_REPORT, env);
+        assert('modified tracked daily.log still refuses: exit 2', bad.status, 2);
+        assert('refusal names the file', bad.stderr.includes('daily.log'), true);
+    }
 } finally {
     fs.rmSync(SCRATCH, { recursive: true, force: true });
 }

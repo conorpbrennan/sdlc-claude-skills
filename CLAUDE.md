@@ -56,6 +56,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | `verifier` agent (read-only, outside-in) | `agents/verifier.md` |
 | `/commit-prep`, `/review-timing`, `/feature`, `/feature-new`, `/sdlc:main-model`, `/sdlc:max-rounds` | `commands/` |
 | `/verify` and its recorder | `commands/verify.md`, `src/hooks/record-verification.js` |
+| `/sdlc:verify` preflight (missing paths, needs-live deferral, `verify.ignorePaths`) | `src/hooks/verify-preflight-cli.js`, `src/hooks/lib/verify-preflight.js`, `src/hooks/lib/feature-record.js` |
 | `gh pr create` gate (advisory by default) | `src/hooks/pre-pr-verify.js` |
 | `branch-review-run` skill and `/sdlc:branch-review` command | `skills/branch-review-run/`, `commands/branch-review.md` |
 | `gh pr create` branch-review gate (advisory by default) | `src/hooks/pre-pr-branch-review.js`, `src/hooks/lib/branch-review.js`, `src/hooks/lib/branch-repos-config.js`, `src/hooks/lib/branch-report.js`, `src/hooks/lib/branch-repos-write.js`, `src/hooks/branch-review-cli.js` |
