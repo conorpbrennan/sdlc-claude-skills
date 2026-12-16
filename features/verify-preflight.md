@@ -17,7 +17,6 @@
 
 ## Files involved
 
-- ## History
 - .claude-plugin/plugin.json
 - .claude/sdlc-review.json.example
 - CLAUDE.md
@@ -34,3 +33,23 @@
 - src/hooks/test-verify-preflight.js
 - src/hooks/verify-preflight-cli.js
 - src/test-plugin-layout.js
+
+## History
+
+- 2026-12-16 `25bf290` — verify: preflight checks paths and live steps, defers criteria, honours an ignore list for untracked files
+  - .claude-plugin/plugin.json
+  - .claude/sdlc-review.json.example
+  - CLAUDE.md
+  - README.md
+  - commands/verify.md
+  - src/hooks/lib/feature-file.js
+  - src/hooks/lib/feature-record.js
+  - src/hooks/lib/review-config.js
+  - src/hooks/lib/verification.js
+  - src/hooks/lib/verify-preflight.js
+  - src/hooks/record-verification.js
+  - src/hooks/test-record-verification.js
+  - src/hooks/test-review-config.js
+  - src/hooks/test-verify-preflight.js
+  - src/hooks/verify-preflight-cli.js
+  - src/test-plugin-layout.js
