@@ -88,17 +88,30 @@ function acceptanceHash(criteria) {
 //   that are not feature files, in git's order, without duplicates. A rename or
 //   copy contributes both its new and its old path. null on a read error.
 function dirtyPaths(cwd) {
+    const entries = dirtyEntries(cwd);
+    return entries === null ? null : Array.from(new Set(entries.map(e => e.path)));
+}
+
+// Args:
+//   cwd: string, the repository.
+// Returns:
+//   { path: string, status: string }[] | null: the same entries as dirtyPaths,
+//   each with its two-character porcelain status (`??` is untracked), in git's
+//   order. A rename or copy contributes its new path and its old path, both
+//   with the entry's status. null on a read error.
+function dirtyEntries(cwd) {
     const r = gitRead(['status', '--porcelain', '-z', '--untracked-files=all'], { cwd });
     if (r.out === null) return null;
     const entries = splitNul(r.out);
-    const paths = [];
+    const found = [];
     for (let i = 0; i < entries.length; i++) {
         const entry = entries[i];
-        paths.push(entry.slice(3));
+        const status = entry.slice(0, 2);
+        found.push({ path: entry.slice(3), status });
         // A rename or copy is followed by one more entry: the path it came from.
-        if (/[RC]/.test(entry.slice(0, 2)) && i + 1 < entries.length) paths.push(entries[++i]);
+        if (/[RC]/.test(status) && i + 1 < entries.length) found.push({ path: entries[++i], status });
     }
-    return Array.from(new Set(paths.filter(p => !isFeatureFile(p))));
+    return found.filter(e => !isFeatureFile(e.path));
 }
 
 // Splits one markdown table row into trimmed cells. A `\|` stays inside its cell.
@@ -301,6 +314,7 @@ module.exports = {
     codeTreeHash,
     acceptanceHash,
     dirtyPaths,
+    dirtyEntries,
     parseReport,
     renderSection,
     markerBody,

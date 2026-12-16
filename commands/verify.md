@@ -39,9 +39,24 @@ None.
 
    If it is not found, the run continues and the verifier's prompt says no
    fixture script is available.
-3. Run `git status --porcelain`. If it shows anything outside
-   `features/*.md`, say so and stop. Verification is of HEAD, and the
-   recorder is not run.
+3. Run the preflight. Resolve `verify-preflight-cli.js` the same way as
+   the recorder (the `src/hooks/` copy in the source repo, else the newest
+   plugin-cache match), then run `node <preflight> check`. It prints one JSON
+   line `{ ok, feature, findings, dirty }` and replaces a bare
+   `git status --porcelain` check. `dirty` already leaves out feature
+   records and untracked files matched by `verify.ignorePaths`.
+   - `dirty` not empty: list the paths and stop. Verification is of HEAD, and
+     the recorder is not run.
+   - A `missing-path` finding: show the criterion number and the path and
+     stop, so the owner fixes the record. The verifier is not dispatched.
+   - A `needs-live` finding: list the criteria. Ask the owner which of them
+     to defer and why. For each answer run
+     `node <preflight> defer <n>... --reason "<text>"` (numbers are positions
+     in the current Acceptance list), then re-run `check` and continue with
+     the remaining criteria. Criteria the owner keeps are verified as they
+     are. Deferred criteria are listed in the final message, with their
+     reasons, never hidden.
+   - Exit 2: show the stderr text and stop.
 4. Dispatch ONE `sdlc:verifier` sub-agent (`subagent_type:
    "sdlc:verifier"`). Its prompt carries the feature record path, the
    requirement, the acceptance criteria copied verbatim from the record
@@ -73,5 +88,8 @@ None.
 ## Constraints
 
 - Read-only except for the recorder, which writes the feature record and
-  the marker.
+  the marker, and the preflight `defer`, which moves criteria to
+  `## Deferred` in the feature record.
+- The criteria go to the verifier exactly as the record holds them: no
+  rewording, summarising or reordering.
 - Do not retry a FAIL or an UNVERIFIED row to coax a PASS.

@@ -18,10 +18,13 @@
 const fs = require('fs');
 const path = require('path');
 
-const { gitRead, locateRepo } = require('./lib/git-read');
+const { gitRead } = require('./lib/git-read');
 const { markerPaths } = require('./lib/review-markers');
-const { isFeatureBranch, parseAcceptance, replaceVerification, today } = require(path.join(__dirname, 'lib', 'feature-file'));
+const { parseAcceptance, replaceVerification, today } = require(path.join(__dirname, 'lib', 'feature-file'));
 const verification = require('./lib/verification');
+const { resolveRecord, RecordError } = require('./lib/feature-record');
+const { dirtyAfterIgnore } = require('./lib/verify-preflight');
+const { resolveVerify } = require('./lib/review-config');
 const { logEvent } = require('./timing-log');
 const { cmd } = require('./lib/plugin-names');
 
@@ -64,24 +67,21 @@ function gitText(args, cwd) {
 function record(argv, cwd) {
     const reportFile = path.resolve(cwd, reportPathFrom(argv));
 
-    const repo = locateRepo(cwd);
-    if (repo.notARepo) throw new Refusal('not inside a git repository');
-    if (!repo.gitDir) throw new Refusal('could not locate the repository: ' + repo.error);
-    const root = repo.toplevel;
-
-    const branch = gitText(['rev-parse', '--abbrev-ref', 'HEAD'], root);
-    if (!isFeatureBranch(branch)) throw new Refusal('branch "' + branch + '" is not a feature branch');
-    const recordRel = 'features/' + branch + '.md';
-    const recordFile = path.join(root, recordRel);
-    if (!fs.existsSync(recordFile)) throw new Refusal('no feature record at ' + recordRel);
-    const recordText = fs.readFileSync(recordFile, 'utf-8');
+    let rec;
+    try {
+        rec = resolveRecord(cwd);
+    } catch (e) {
+        throw e instanceof RecordError ? new Refusal(e.message) : e;
+    }
+    const { root, recordRel, recordText } = rec;
+    const recordFile = rec.recordFile;
 
     const criteria = parseAcceptance(recordText);
     if (criteria.length === 0) {
         throw new Refusal('no ## Acceptance criteria in ' + recordRel + '; add them with ' + cmd('feature-new'));
     }
 
-    const dirty = verification.dirtyPaths(root);
+    const dirty = dirtyAfterIgnore(root, resolveVerify({ repoRoot: root }).ignorePaths);
     if (dirty === null) throw new Refusal('could not read the working tree status');
     if (dirty.length > 0) {
         throw new Refusal('uncommitted changes, so the evidence would not be about HEAD; commit or discard:\n  ' + dirty.join('\n  '));

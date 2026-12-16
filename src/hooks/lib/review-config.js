@@ -38,11 +38,13 @@ const DEFAULTS = {
     planReview: { source: 'opus', consistency: 'sonnet', cap: 2 },
     orchestrator: { bashNudge: 8 },
     branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 25000 },
+    verify: { ignorePaths: [] },
     followupFixes: { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|hotfix|bugfix|revert)\\b', hotFilePercent: 30, fixExcludePattern: 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b' },
 };
 
 function isModel(v) { return typeof v === 'string' && MODELS.includes(v); }
 function isPosInt(v) { return Number.isInteger(v) && v >= 1; }
+function isStringArray(v) { return Array.isArray(v) && v.every(x => typeof x === 'string'); }
 function isObject(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 
 function userConfigPath() {
@@ -194,7 +196,7 @@ function resolveSection(repoRoot, section, spec) {
             d => (isObject(d[section]) ? d[section][key] : undefined),
             spec[key],
             `${section}.${key}`,
-            DEFAULTS[section][key],
+            Array.isArray(DEFAULTS[section][key]) ? DEFAULTS[section][key].slice() : DEFAULTS[section][key],
             warnings).value;
     }
     out.warnings = warnings;
@@ -226,6 +228,16 @@ function resolveBranchReview({ repoRoot } = {}) {
 //   { bashNudge, warnings }.
 function resolveOrchestrator({ repoRoot } = {}) {
     return resolveSection(repoRoot, 'orchestrator', { bashNudge: isPosInt });
+}
+
+// Args:
+//   repoRoot: Repository root.
+// Returns:
+//   { ignorePaths, warnings }: gitignore-lite patterns for untracked files that
+//   /sdlc:verify and the recorder do not count as a dirty tree. An invalid
+//   value (not an array of strings) falls back with a warning.
+function resolveVerify({ repoRoot } = {}) {
+    return resolveSection(repoRoot, 'verify', { ignorePaths: isStringArray });
 }
 
 const MAIN_MODEL_KEY = 'mainModel';
@@ -524,4 +536,4 @@ function setFollowupFixes(key, rawValue) {
     return res.ok ? res : { ...res, kind: SET_KIND_FILE };
 }
 
-module.exports = { SET_KIND_VALUE, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };
+module.exports = { resolveVerify, SET_KIND_VALUE, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };

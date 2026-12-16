@@ -160,6 +160,7 @@ exception is the opt-in `/sdlc:statusline install`, which writes the
 | `hooks/hooks.json` | registered while the plugin is enabled | wires `src/hooks/*.js` to events through `${CLAUDE_PLUGIN_ROOT}` |
 | `src/hooks/*.js`, `src/hooks/lib/*.js` (not `test-*`) | run in place from the cache | the gates and their shared helpers |
 | `src/hooks/pre-pr-verify.js` | PreToolUse on `Bash` | the `gh pr create` gate, per repo |
+| `src/hooks/verify-preflight-cli.js` | run by `/sdlc:verify` first | `check` flags criteria that name a missing path or need a deploy or upload, and a dirty tree; `defer` moves criteria to `## Deferred` |
 | `src/hooks/record-verification.js` | run by `/sdlc:verify` | turns a verifier report into the `## Verification` section and the marker |
 | `instructions/*-snippet.md` | injected each session by `session-start-instructions.js` | the instructions Claude follows on a block, including the TDD mandate; the same hook warns when a legacy install is still wired, turns on auto-update for this plugin's marketplace (see Auto-update below), sets `"promptCacheTtl": "1h"` in the user settings file when a per-token backend would use the 5-minute prompt cache (opt out with `~/.claude/sdlc-cache-ttl.disabled`), and copies `mainModel` from `~/.claude/sdlc-review.json` into settings `model`; both apply from the next session |
 | `src/statusline.js`, `src/lib/day-cost.js`, `src/statusline-install.js` | the installer copies the first two to the plugin data directory | the opt-in status line and its installer (see [Status line](#status-line)) |
@@ -514,6 +515,18 @@ gated.
 - `enforce`: the same states block `gh pr create` until `/sdlc:verify`
   passes. A config that cannot be read blocks too, because the mode cannot be
   known.
+
+`/sdlc:verify` runs a preflight before it dispatches the verifier. It stops on
+a backticked path in a criterion that is neither in HEAD nor on disk, and on a
+dirty tree. It lists criteria that mention a deploy, upload, live, production,
+staging or publish, and the owner can defer them: they move to a `## Deferred`
+section with the reason and are reported in the final message. The dirty-tree
+check, in the preflight and in the recorder, skips untracked files that match
+`verify.ignorePaths` in `sdlc-review.json` (user and repo files, repo first).
+Patterns are gitignore-lite: `*` within a path segment, `**` across segments,
+a trailing `/` for a directory prefix, no `/` for any depth. A modified,
+staged or deleted tracked file always counts.
+`{ "verify": { "ignorePaths": ["*.log"] } }`.
 
 The marker is keyed on the code tree without `features/*.md`, plus the
 acceptance criteria. Committing the feature record that `/sdlc:verify` writes
