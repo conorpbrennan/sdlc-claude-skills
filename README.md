@@ -352,6 +352,16 @@ test-only and adds test code. Until 2026-10-12 the docs promised this and the ga
 blocked the second commit as `no_tests` every time. Committing the test first is
 also the way through a `code_first` block.
 
+A refactor that tests already cover can be declared instead: put
+`Refactor: <reason>; covered by <test path>[::name], ...` in the message's last
+paragraph. Each ref must be a test file in HEAD, unchanged in this commit, and a
+`::name` must appear in HEAD's copy; otherwise the commit is blocked as `no_tests`
+with the failing ref named. A declared refactor always gets the full review (never
+the fast path); the block message adds a "This commit declares a refactor" line,
+and the reviewer runs the refs and fails the review on a failing ref or a
+behaviour change. It reads `-m` and `-F file` messages, not `-m "$(cat <<EOF ...)"`.
+Turn it off with `"declared_refactor": false` in `~/.claude/tdd-mandate.json`.
+
 What counts as a test is a path convention, listed in
 `src/hooks/lib/tdd-order.js`: a `test/`, `tests/`, `spec/` or `__tests__/`
 directory; a `test-` or `test_` prefix; a `_test.` or `.test.` or `.spec.` infix;

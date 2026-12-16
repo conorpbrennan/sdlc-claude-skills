@@ -621,6 +621,11 @@ assert('the snippet\'s gap-patching bullet hands over no marker command',
 assert('the instructions snippet tells the two trailers apart',
     gapBullet.includes('GAP_PATCH:'), true);
 
+console.log('\nA declared refactor reaches the reviewer:');
+assert('the skill passes the declared-refactor line on verbatim and tells the reviewer to run the refs',
+    /This commit declares a refactor[\s\S]{0,300}verbatim|verbatim[\s\S]{0,300}This commit declares a refactor/.test(PRE_COMMIT_SKILL) &&
+    /TDD_GATE: FAIL` if any/.test(PRE_COMMIT_SKILL), true);
+
 console.log('\nThe deep reviewer reaches the base criteria from any repository:');
 // An agent gets no plugin base directory, and its cwd is the repository under
 // review, so a repo-relative `agents/code-reviewer.md` resolves only inside this

@@ -17,9 +17,12 @@
 - .claude-plugin/plugin.json
 - .claude/hygiene-repos.json.example
 - .claude/sdlc-review.json.example
+- .claude/tdd-mandate.json.example
 - README.md
+- instructions/tdd-mandate-snippet.md
 - skills/branch-review-run/SKILL.md
 - skills/branch-review-run/reviewer-prompt.md
+- skills/code-review-pre-commit/SKILL.md
 - src/hooks/branch-review-cli.js
 - src/hooks/enforce-co-author.js
 - src/hooks/lib/branch-report.js
@@ -42,10 +45,18 @@
 - src/hooks/test-review-config.js
 - src/hooks/test-tdd-mandate.js
 - src/test-branch-review-skill.js
+- src/test-plugin-layout.js
 - tools/ruff-staged-lines.js
 - tools/test-ruff-staged-lines.js
 
 ## History
+
+- 2026-12-16 `5e5f7e1` — sdlc-review-loop-fixes S7a: the TDD gate accepts a declared refactor
+  - .claude-plugin/plugin.json
+  - src/hooks/lib/tdd-order.js
+  - src/hooks/pre-commit-review.js
+  - src/hooks/test-pre-commit-review.js
+  - src/hooks/test-tdd-mandate.js
 
 - 2026-12-16 `4acf472` — sdlc-review-loop-fixes S6b: readCommitMessages reports dynamic
   - .claude-plugin/plugin.json

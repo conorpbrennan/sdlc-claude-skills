@@ -779,17 +779,22 @@ function containsWholeWord(text, name) {
 function refactorRefProblem(ref, changedPaths, toplevel) {
     const cwd = toplevel || undefined;
     const prefix = 'Refactor declared, but ';
-    if (!tddOrder.isTestFile(ref.path)) return prefix + ref.path + ' is not a test file.';
-    if (gitRead.gitRead(['cat-file', '-e', 'HEAD:' + ref.path], { cwd }).out === null) {
-        return prefix + ref.path + ' is not in HEAD. Commit the covering test first.';
+    // `./tests/x.py` reads in git but would not match a changed path: normalise first.
+    const refPath = path.posix.normalize(ref.path);
+    if (refPath === '..' || refPath.startsWith('../') || path.posix.isAbsolute(refPath)) {
+        return prefix + ref.path + ' is not a test file in the repo.';
     }
-    if (changedPaths.includes(ref.path)) {
-        return prefix + ref.path + ' is changed in this commit. Commit test changes on their own first.';
+    if (!tddOrder.isTestFile(refPath)) return prefix + refPath + ' is not a test file.';
+    if (gitRead.gitRead(['cat-file', '-e', 'HEAD:' + refPath], { cwd }).out === null) {
+        return prefix + refPath + ' is not in HEAD. Commit the covering test first.';
+    }
+    if (changedPaths.includes(refPath)) {
+        return prefix + refPath + ' is changed in this commit. Commit test changes on their own first.';
     }
     if (ref.name === null) return null;
-    const blob = gitRead.gitRead(['show', 'HEAD:' + ref.path], { cwd });
+    const blob = gitRead.gitRead(['show', 'HEAD:' + refPath], { cwd });
     if (blob.out === null || !containsWholeWord(blob.out, ref.name)) {
-        return prefix + ref.name + ' was not found in ' + ref.path + ' at HEAD.';
+        return prefix + ref.name + ' was not found in ' + refPath + ' at HEAD.';
     }
     return null;
 }
@@ -810,11 +815,7 @@ function findRefactorDeclaration(read) {
     if (read.problem && sawKey) {
         return { declaration: null, problem: 'Refactor declared, but the message could not be read: ' + read.problem + '.' };
     }
-    if (declaration === null && sawKey) {
-        return { declaration: null, problem: 'Refactor declared but no "covered by" refs were found. ' +
-            'Use: Refactor: <reason>; covered by <test path>' };
-    }
-    if (declaration !== null && declaration.refs.length === 0) {
+    if (sawKey && (declaration === null || declaration.refs.length === 0)) {
         return { declaration: null, problem: 'Refactor declared but no "covered by" refs were found. ' +
             'Use: Refactor: <reason>; covered by <test path>' };
     }
@@ -1200,6 +1201,8 @@ function main() {
                 ' everywhere, set steps.tdd off (' + cmd('steps') + ').');
     }
     // Review off, TDD passed: approve with no marker and no lock written.
+    // With the review step off, a declared refactor is approved after the ref
+    // checks in the TDD gate and gets no review (its refs are not run).
     if (!reviewOn && tddGate.action === 'continue') { endHook('approve', { via: 'step-off' }); approve(); }
     // A declared refactor always gets the full review: no fast path approves it.
     const tddAllowsFastPath = tddGate.action === 'continue' && tddGate.status !== 'declared-refactor';

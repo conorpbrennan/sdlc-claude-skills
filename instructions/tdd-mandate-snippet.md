@@ -10,8 +10,7 @@ blocks two shapes:
 - **`no_tests`** -- implementation files are staged with no test file in the diff
   at all. Blocked.
 
-When edit order cannot be determined (no transcript, or files staged in an earlier
-session) the order check is skipped, but a test must still be present.
+When edit order is unknown the order check is skipped, but a test must still be present.
 
 So the working order for any code change is: write the failing test, then the
 implementation, then stage both together. Splitting them across two commits also
@@ -19,21 +18,26 @@ works: commit the test alone first (it must add test code), then the
 implementation as the very next commit. That is also the way out of a
 `code_first` block.
 
+**A declared refactor** that tests already cover: end the message with
+`Refactor: pull a constant out; covered by tests/test_app.py::test_add`.
+Each ref must be a test file in HEAD, unchanged in this commit; `::name` must
+appear in HEAD's copy. The commit gets the full review, which runs the refs and
+FAILs a behaviour change. Works with `-m` and `-F file`, not `-m "$(cat <<EOF`.
+Off: `"declared_refactor": false` in `~/.claude/tdd-mandate.json`.
+
 **What is exempt.** Anything the review gate would not call code. The rule is
 inverted rather than a second list: if a path is not in `SOURCE_EXTENSIONS`
 (`src/hooks/lib/source-files.js`), no test is required. That covers docs, data,
-markup and config -- `.md`, `.rst`, `.txt`, `.csv`, `.css`, `.html`, `.json`,
-`.yaml`, `.toml`, lockfiles, dotfiles, and extensionless files such as `LICENSE`.
+markup, config, lockfiles, dotfiles and extensionless files.
 
-There is no exempt-directory list: it only ever exempted code. Everything that
-IS code needs a test, shell scripts included.
+Everything that IS code needs a test, shell scripts included.
 
 To exempt a path, add it to `exempt_paths` in `~/.claude/tdd-mandate.json`
 (a trailing slash makes it a directory prefix).
 
-**What counts as a test** is a path convention in `src/hooks/lib/tdd-order.js`; the README's TDD section lists it.
+What counts as a test: the README's TDD section.
 
-A test is a behaviour, not a branch. A new row in an existing table satisfies the mandate: `src/hooks/lib/tdd-order.js::testDiffAddsTestCode` counts any added non-comment line.
+A new row in an existing test table satisfies the mandate (any added non-comment line counts).
 
 If a commit is blocked and you believe the gate is wrong, say so rather than
 working around it. To exempt a repository deliberately:
