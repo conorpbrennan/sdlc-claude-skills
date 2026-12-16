@@ -146,7 +146,7 @@ console.log('\ndiffHash equals the recipe pipeline (rename, binary file, feature
     assert('diffHash is null on a bad base', br.diffHash(d, 'no-such-ref'), null);
 }
 
-console.log('\nnumstat and groupByTopDir:');
+console.log('\nnumstat:');
 {
     const d = newRepo();
     write(d, 'root.txt', 'a\nb\n');
@@ -161,12 +161,34 @@ console.log('\nnumstat and groupByTopDir:');
     assert('numstat rows, binary counts 0, features left out', byPath, {
         'docs/two.md': 1, 'root.txt': 2, 'src/one.js': 3, 'src/pic.bin': 0, 'src/sub/three.js': 1,
     });
-    const groups = br.groupByTopDir(rows).sort((x, y) => x.dir.localeCompare(y.dir));
-    assert('groups by first path component', groups.map(g => [g.dir, g.files.length, g.lines]), [
-        ['docs', 1, 1], ['root.txt', 1, 2], ['src', 3, 4],
-    ]);
-    assert('files is an array of paths', groups.find(g => g.dir === 'docs').files, ['docs/two.md']);
     assert('numstat is null on a bad base', br.numstat(d, 'no-such-ref'), null);
+}
+
+console.log('\ngroupByLines:');
+{
+    const row = (p, n) => ({ path: p, added: n, removed: 0 });
+    const mixed = 'mixed files';
+    const table = [
+        ['one dir under the cap is one group', [row('src/a.js', 10), row('src/b.js', 20)], 100,
+            [['src', ['src/a.js', 'src/b.js'], 30]]],
+        ['a full group starts a new one, split dir gets part suffixes', [row('src/a.js', 60), row('src/b.js', 50), row('src/c.js', 10)], 100,
+            [['src (part 1/2)', ['src/a.js'], 60], ['src (part 2/2)', ['src/b.js', 'src/c.js'], 60]]],
+        ['a file over the cap is its own group', [row('src/a.js', 10), row('src/big.js', 500), row('src/z.js', 5)], 100,
+            [['src (part 1/3)', ['src/a.js'], 10], ['src (part 2/3)', ['src/big.js'], 500], ['src (part 3/3)', ['src/z.js'], 5]]],
+        ['two dirs sharing a group are mixed files', [row('docs/a.md', 10), row('src/b.js', 10)], 100,
+            [[mixed, ['docs/a.md', 'src/b.js'], 20]]],
+        ['a root file has no dir so it is mixed files', [row('a.js', 2)], 100, [[mixed, ['a.js'], 2]]],
+        ['lines count added plus removed', [{ path: 'x/a', added: 3, removed: 4 }], 100, [['x', ['x/a'], 7]]],
+    ];
+    for (const [name, rows, cap, want] of table) {
+        assert(name, br.groupByLines(rows, cap).map(g => [g.label, g.files, g.lines]), want);
+    }
+    const files = Array.from({ length: 156 }, (_, i) => row('big/f' + String(i).padStart(3, '0') + '.js', 100));
+    const groups = br.groupByLines(files, 6000);
+    assert('15,600 lines in one dir: every group is within 6000', groups.every(g => g.lines <= 6000), true);
+    assert('15,600 lines in one dir: three groups, part labels', groups.map(g => g.label),
+        ['big (part 1/3)', 'big (part 2/3)', 'big (part 3/3)']);
+    assert('every file lands in exactly one group, in path order', groups.flatMap(g => g.files), files.map(f => f.path));
 }
 
 fs.rmSync(sb, { recursive: true, force: true });

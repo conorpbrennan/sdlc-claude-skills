@@ -20,18 +20,21 @@ file. The reviewer criteria file is `<plugin>/agents/code-reviewer.md`.
    user, and show it if `dirty` is true (the review reads HEAD, so
    uncommitted edits are not reviewed).
 2. Dispatch. Fill `reviewer-prompt.md`: `<repo>` is the `toplevel`, `<base>`
-   the `base`, `<head>` the `head`.
+   the `base`, `<head>` the `head`, `<report path>` a new temp file for each pass. `<plugin>` in the
+   prompt is the plugin path.
    - Not over the cap (`overCap` false): dispatch ONE `sdlc:code-reviewer-deep`
      sub-agent with `model` from the plan, the filled prompt, and the absolute
      path of `<plugin>/agents/code-reviewer.md`. `<pass scope>` is "all files".
    - Over the cap: one pass per entry of `groups`, with `<pass scope>` "files
-     under <dir> only". For a group of root files, pass the group's `files`
-     list in the reviewer scope. Then one cross-file pass over all `files`, with
+     in <label> only". Pass the group's `files` list in the reviewer scope.
+     Each group holds at most `passLines` changed lines, unless it is one file.
+     Then one cross-file pass over all `files`, with
      `<pass scope>` "all files, interactions across directories only". Each
      pass is a fresh sub-agent. Run them one after another. A round is the
      whole set of passes.
-3. Check. Write each reviewer's report with the file tool to a temp path. Run
-   `node <plugin>/src/hooks/branch-review-cli.js check-report <file>`. The
+3. Check. The reviewer wrote its report to `<report path>` and already ran
+   `check-report` on it. You rerun it as the verdict. Run
+   `node <plugin>/src/hooks/branch-review-cli.js check-report <report path>`. The
    verdict is that command's exit code, not the report's own trailer. A report
    with no valid trailer is FAIL.
 4. PASS on every pass: run the `recipe` from the plan verbatim, with `round<n>`
