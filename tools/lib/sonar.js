@@ -10,6 +10,8 @@ const PROP_SEP = '=';
 const FP_VERSION = 1;
 const PREFIX_SEP = ':';
 const REDACTED = '[redacted]';
+const EXPORT_PREFIX_RE = /^export\s+/;
+const QUOTE_CHARS = ['"', "'"];
 const USERINFO_RE = /([a-z][a-z0-9+.-]*:\/\/)[^/\s@"]*@/gi;
 
 // Whether v is a non-null, non-array object.
@@ -83,6 +85,28 @@ function scrub(text, settings) {
     return out;
 }
 
+// Reads one named variable from the text of a .env file. Only the line NAME=value is read
+// (optional `export `, optional matching quotes); no other key is looked at.
+// Args: text (string, .env content), name (string, the variable name).
+// Returns: string, the trimmed value, or '' when the name is absent. The last matching line wins.
+function parseEnvValue(text, name) {
+    let value = '';
+    for (const raw of text.split(LINE_SEP)) {
+        const line = raw.trim().replace(EXPORT_PREFIX_RE, '');
+        const at = line.indexOf(PROP_SEP);
+        if (at < 1 || line.slice(0, at).trim() !== name) continue;
+        value = line.slice(at + 1).trim();
+        const q = value[0];
+        if (value.length >= 2 && QUOTE_CHARS.includes(q) && value.endsWith(q)) value = value.slice(1, -1);
+    }
+    return value;
+}
+
+// The one gate for every stdout and stderr write of the tool.
+// Args: text (string), token (string or undefined).
+// Returns: string with the token (raw and JSON-escaped) and URL userinfo removed.
+function redact(text, token) { return scrub(text, { token }); }
+
 // Groups Sonar issues by rule, flags known false positives and sorts by count.
 // Args: issues (object[] as the Sonar API returns them), projectKey (string),
 //   fpRules (object[] of { rule, reason }), snippetFor (function(file, line) ->
@@ -118,4 +142,4 @@ function mergeFalsePositive(doc, rule, reason, date) {
     return { ...(isPlainObject(doc) ? doc : {}), version: FP_VERSION, rules: next };
 }
 
-module.exports = { snippetAround, stripProjectPrefix, parseProperties, groupIssues, mergeFalsePositive, fpDocProblem, scrub, isPlainObject, FP_VERSION, SNIPPET_RADIUS };
+module.exports = { snippetAround, stripProjectPrefix, parseProperties, groupIssues, mergeFalsePositive, fpDocProblem, scrub, redact, parseEnvValue, isPlainObject, FP_VERSION, SNIPPET_RADIUS };

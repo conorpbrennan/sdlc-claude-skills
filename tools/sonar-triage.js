@@ -4,21 +4,22 @@
 //
 //   node tools/sonar-triage.js fetch --pr <n> [--repo <path>]
 //   node tools/sonar-triage.js record-fp <rule> --reason "<text>" [--repo <path>]
-//   node tools/sonar-triage.js mark <issueKey> --yes [--repo <path>]
+//   node tools/sonar-triage.js mark <issueKey> [--as falsepositive|accept] [--comment "<text>"] --yes [--repo <path>]
 //
 // Each subcommand prints one JSON line to stdout; errors go to stderr. Sonar's error text is
 // never printed (a failure shows the status, method and path only), and the whole fetch result
 // is scrubbed as one string, so a token in any issue field or key cannot reach the output.
 // Exit 0 ok, 1 Sonar returned an error status or was unreachable, 2 usage, config or
 // missing-token error. The token is read only from the environment variable named by
-// the `sonar.tokenEnv` config key (default SONAR_TOKEN) and is sent only in the
+// the `sonar.tokenEnv` config key (default SONAR_TOKEN), else from the one line
+// NAME=value of <repo>/.env when that file is not tracked by git. It is sent only in the
 // Authorization header. It is never printed, logged or put in a URL.
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { fpDocProblem, groupIssues, isPlainObject, mergeFalsePositive, parseProperties, scrub, snippetAround } = require('./lib/sonar.js');
+const { fpDocProblem, groupIssues, isPlainObject, mergeFalsePositive, parseEnvValue, parseProperties, redact, scrub, snippetAround } = require('./lib/sonar.js');
 const { resolveSonar } = require('../src/hooks/lib/review-config.js');
 
 const EXIT_OK = 0;
@@ -38,7 +39,13 @@ const PAGE_SIZE = 500;
 const MAX_PAGES = 20;
 const PATH_SEARCH = '/api/issues/search';
 const PATH_TRANSITION = '/api/issues/do_transition';
+const PATH_COMMENT = '/api/issues/add_comment';
 const TRANSITION_FP = 'falsepositive';
+const TRANSITION_ACCEPT = 'accept';
+const TRANSITIONS = [TRANSITION_FP, TRANSITION_ACCEPT];
+const FLAG_AS = '--as';
+const FLAG_COMMENT = '--comment';
+const ENV_FILE = '.env';
 const PROPS_FILE = 'sonar-project.properties';
 const PROP_URL = 'sonar.host.url';
 const PROP_PROJECT = 'sonar.projectKey';
@@ -52,6 +59,7 @@ const TOKEN_ENV_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const TOKEN_PREFIX_RE = /^(squ_|sqp_|sqa_)/i;
 const GENERIC_TOKEN_ENV = 'the variable named by sonar.tokenEnv is not set';
 const BAD_RESPONSE = 'Sonar returned an unexpected response';
+const GIT_LS_FILES = ['ls-files', '--error-unmatch', ENV_FILE];
 const ALLOWED_PROTOCOLS = ['http:', 'https:'];
 
 // A usage, config or missing-token error: exit 2.
@@ -80,6 +88,41 @@ function parseFlags(argv, valueFlags, boolFlags) {
     return out;
 }
 
+// The token of the one run, so every write can redact it. Set by loadSettings.
+let activeToken = '';
+
+// Writes one line to stdout or stderr through redact: the only way the tool prints.
+// Args: stream (function(string)), text (string). Returns: undefined.
+function emit(stream, text) { stream(redact(text, activeToken)); }
+
+// Whether git tracks <root>/.env.
+// Args: root (string). Returns: boolean (true when tracked; a failed git call counts as tracked, so it fails closed).
+function envIsTracked(root) {
+    try {
+        execFileSync(GIT, ['-C', root, ...GIT_LS_FILES], { stdio: 'ignore' });
+        return true;
+    } catch (e) {
+        // git exits 1 when .env is untracked; any other failure (no git, no repo) is not proof of that.
+        return e.status !== 1;
+    }
+}
+
+// Reads the token: the environment variable first, else the one line NAME=value of <root>/.env.
+// Args: root (string, repo root), tokenEnv (string, the variable name).
+// Returns: string, the trimmed token or '' when neither source has it.
+// Throws UsageError (names the variable, never a value) when .env would be read but git tracks it.
+function readToken(root, tokenEnv) {
+    const fromEnv = (process.env[tokenEnv] || '').trim();
+    if (fromEnv) return fromEnv;
+    const file = path.join(root, ENV_FILE);
+    if (!fs.existsSync(file)) return '';
+    const printable = TOKEN_ENV_NAME_RE.test(tokenEnv) && !TOKEN_PREFIX_RE.test(tokenEnv);
+    if (envIsTracked(root)) {
+        throw new UsageError(`${ENV_FILE} is tracked by git, so ${printable ? tokenEnv : 'the token'} is not read from it; untrack it or export the variable`);
+    }
+    return parseEnvValue(fs.readFileSync(file, 'utf8'), tokenEnv).trim();
+}
+
 // Resolves url, project key and token for a repo.
 // Args: repo (string, repo root), needProject (boolean, whether projectKey is required).
 // Returns: { url, origin, projectKey, token } (origin is the URL without userinfo or path; url without a trailing slash).
@@ -89,7 +132,7 @@ function loadSettings(repo, needProject) {
     let props = {};
     // The properties file is optional: absent or unreadable means "no fallback values", not an error.
     try { props = parseProperties(fs.readFileSync(path.join(repo, PROPS_FILE), 'utf8')); } catch (e) { props = {}; }
-    for (const w of cfg.warnings) console.error(`sonar-triage: warning: ${w}`);
+    for (const w of cfg.warnings) emit(console.error, `sonar-triage: warning: ${w}`);
     let url = cfg.url || props[PROP_URL] || '';
     const projectKey = cfg.projectKey || props[PROP_PROJECT] || '';
     const missing = [];
@@ -111,11 +154,12 @@ function loadSettings(repo, needProject) {
         throw new UsageError(`${CFG_URL} is not a valid http or https URL`);
     }
     // A stray CR or LF from a secrets file would be an invalid header value and would defeat the scrub.
-    const token = (process.env[cfg.tokenEnv] || '').trim();
+    const token = readToken(repo, cfg.tokenEnv);
+    activeToken = token;
     if (!token) {
         // The name comes from the user file and could itself be a pasted token: print it only when it looks like a name.
         const printable = TOKEN_ENV_NAME_RE.test(cfg.tokenEnv) && !TOKEN_PREFIX_RE.test(cfg.tokenEnv);
-        throw new UsageError(printable ? `environment variable ${cfg.tokenEnv} is not set; it must hold the Sonar token` : GENERIC_TOKEN_ENV);
+        throw new UsageError(printable ? `environment variable ${cfg.tokenEnv} is not set (and not in ${ENV_FILE}); it must hold the Sonar token` : GENERIC_TOKEN_ENV);
     }
     return { url: url.replace(/\/+$/, ''), origin, projectKey, token };
 }
@@ -242,13 +286,21 @@ async function cmdRecordFp(argv) {
 // Args: argv (string[]).
 // Returns: Promise<object>, the result line.
 async function cmdMark(argv) {
-    const { positional, flags } = parseFlags(argv, [FLAG_REPO], [FLAG_YES]);
+    const { positional, flags } = parseFlags(argv, [FLAG_REPO, FLAG_AS, FLAG_COMMENT], [FLAG_YES]);
     if (positional.length !== 1) throw new UsageError('mark needs exactly one <issueKey>');
-    if (!flags[FLAG_YES]) throw new UsageError(`mark writes to Sonar (marks the issue false positive); pass ${FLAG_YES} once the owner has agreed`);
+    const transition = flags[FLAG_AS] || TRANSITION_FP;
+    if (!TRANSITIONS.includes(transition)) throw new UsageError(`${FLAG_AS} must be one of ${TRANSITIONS.join(', ')}`);
+    const comment = (flags[FLAG_COMMENT] || '').trim();
+    if (FLAG_COMMENT in flags && !comment) throw new UsageError(`${FLAG_COMMENT} must not be empty`);
+    if (!flags[FLAG_YES]) {
+        const plan = `POST ${PATH_TRANSITION} issue=${positional[0]} transition=${transition}` + (comment ? `; POST ${PATH_COMMENT} issue=${positional[0]} text=<${comment.length} chars>` : '');
+        throw new UsageError(`mark writes to Sonar; it would send: ${plan}. Pass ${FLAG_YES} once the owner has agreed`);
+    }
     const settings = loadSettings(flags[FLAG_REPO] || process.cwd(), false);
-    const body = new URLSearchParams({ issue: positional[0], transition: TRANSITION_FP }).toString();
+    const body = new URLSearchParams({ issue: positional[0], transition }).toString();
     await request(settings, 'POST', PATH_TRANSITION, body);
-    return { ok: true, issue: positional[0], transition: TRANSITION_FP };
+    if (comment) await request(settings, 'POST', PATH_COMMENT, new URLSearchParams({ issue: positional[0], text: comment }).toString());
+    return { ok: true, issue: positional[0], transition, commented: Boolean(comment) };
 }
 
 const COMMANDS = { [CMD_FETCH]: cmdFetch, [CMD_RECORD_FP]: cmdRecordFp, [CMD_MARK]: cmdMark };
@@ -261,11 +313,11 @@ async function main(argv) {
     try {
         if (!handler) throw new UsageError(`usage: sonar-triage.js <${Object.keys(COMMANDS).join('|')}> ...`);
         const out = await handler(argv.slice(1));
-        console.log(typeof out === 'string' ? out : JSON.stringify(out));
+        emit(console.log, typeof out === 'string' ? out : JSON.stringify(out));
         return EXIT_OK;
     } catch (e) {
         if (!(e instanceof UsageError) && !(e instanceof SonarError)) throw e;
-        console.error(`sonar-triage: ${e.message}`);
+        emit(console.error, `sonar-triage: ${e.message}`);
         return e instanceof SonarError ? EXIT_SONAR : EXIT_USAGE;
     }
 }

@@ -47,10 +47,31 @@
 - src/hooks/test-tdd-mandate.js
 - src/test-branch-review-skill.js
 - src/test-plugin-layout.js
+- tools/lib/sonar.js
 - tools/ruff-staged-lines.js
+- tools/sonar-triage.js
 - tools/test-ruff-staged-lines.js
+- tools/test-sonar-triage.js
 
 ## History
+
+- 2026-12-16 `896c232` — sdlc-review-loop-fixes cleanup: close the small review advisories of S1-S7b
+  - .claude-plugin/plugin.json
+  - .claude/sdlc-review.json.example
+  - .claude/tdd-mandate.json.example
+  - README.md
+  - instructions/tdd-mandate-snippet.md
+  - src/hooks/lib/branch-report.js
+  - src/hooks/lib/branch-review.js
+  - src/hooks/lib/git-read.js
+  - src/hooks/lib/lock-drift.js
+  - src/hooks/lib/review-config.js
+  - src/hooks/pre-commit-review.js
+  - src/hooks/test-branch-report.js
+  - src/hooks/test-lock-drift.js
+  - src/hooks/test-pre-commit-review.js
+  - tools/ruff-staged-lines.js
+  - tools/test-ruff-staged-lines.js
 
 - 2026-12-16 `380dc8e` — sdlc-review-loop-fixes S7b: declared refactor docs, and the S7a gaps
   - .claude-plugin/plugin.json

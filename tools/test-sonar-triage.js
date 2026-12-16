@@ -379,6 +379,47 @@ async function testMark() {
     fake.close();
 }
 
+// Token from .env, accept with a comment, and no token in any output.
+async function testEnvTokenAndAccept() {
+    console.log('env token and accept');
+    const fake = await startFake(() => ({ status: 200, json: { issue: {} } }));
+    const envName = 'SONAR_TEST_API_KEY';
+    const userCfg = path.join(os.tmpdir(), `sonar-user-${process.pid}.json`);
+    fs.writeFileSync(userCfg, JSON.stringify({ sonar: { tokenEnv: envName } }));
+    const env = { SDLC_REVIEW_CONFIG_USER: userCfg };
+    const outputs = [];
+    const run = async (args, repo) => { const r = await runCli(args, env, os.tmpdir()); outputs.push(r.stdout + r.stderr); return r; };
+
+    const repo = makeRepo(fake.url, {});
+    fs.writeFileSync(path.join(repo, '.env'), `OTHER_SECRET=other_value_zzz\nexport ${envName}="${TOKEN}"\n`);
+    const res = await run(['mark', 'K1', '--yes', '--repo', repo]);
+    const req = fake.requests[0] || {};
+    ok('token read from .env when the env var is unset; sent only in Authorization',
+        res.status === 0 && req.auth === `Bearer ${TOKEN}` && !req.url.includes(TOKEN) && !req.body.includes(TOKEN), { res, req });
+
+    const before = fake.requests.length;
+    execFileSync('git', ['add', '-f', '.env'], { cwd: repo });
+    const tracked = await run(['mark', 'K1', '--yes', '--repo', repo]);
+    ok('tracked .env is refused with exit 2 and no request',
+        tracked.status === 2 && fake.requests.length === before && tracked.stderr.includes(envName) && /tracked/.test(tracked.stderr), tracked);
+
+    const repo2 = makeRepo(fake.url, {});
+    fs.writeFileSync(path.join(repo2, '.env'), `${envName}=${TOKEN}\n`);
+    const start = fake.requests.length;
+    const acc = await run(['mark', 'K2', '--as', 'accept', '--comment', 'ok by design', '--yes', '--repo', repo2]);
+    const [r1, r2] = fake.requests.slice(start);
+    ok('mark --as accept --comment posts do_transition then add_comment',
+        acc.status === 0 && r1 && r2 && r1.url === '/api/issues/do_transition' && r1.body === 'issue=K2&transition=accept'
+        && r2.url === '/api/issues/add_comment' && r2.body === 'issue=K2&text=ok+by+design', { acc, r1, r2 });
+
+    const dry = await run(['mark', 'K3', '--as', 'accept', '--repo', repo2]);
+    ok('mark without --yes sends no request', dry.status === 2 && fake.requests.length === start + 2, dry);
+
+    ok('no output line contains the token', outputs.every(o => !o.includes(TOKEN)), outputs.length);
+    fs.unlinkSync(userCfg);
+    fake.close();
+}
+
 (async () => {
     testPure();
     await testFetch();
@@ -389,6 +430,7 @@ async function testMark() {
     await testFpShape();
     await testRecordFp();
     await testMark();
+    await testEnvTokenAndAccept();
     console.log(`\nResults: ${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
 })();
