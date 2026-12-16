@@ -509,6 +509,15 @@ report on the `def` row, so a function made complex only by staged lines inside 
 old `def` is not caught. It is repo config, not core sdlc. It does not replace Sonar: Sonar's
 own rules (S1940, S7517 ...) still run on the PR.
 
+The optional `lockDrift` key warns when an installed package differs from `uv.lock`:
+`"lockDrift": [{ "lock": "uv.lock", "venv": ".venv", "packages": ["qdspy"] }]`, paths
+relative to the repo root. Only the listed packages are checked. The hook compares the
+lock's version with the `*.dist-info` folder names in the venv (`lib/python*/site-packages`
+or `Lib/site-packages`); no Python is run. It runs before the marker short-circuit, so a
+cached PASS still warns. Drift never blocks: the commit goes through with a
+``PRE_COMMIT_HYGIENE warning: qdspy: installed 0.2.57, uv.lock 0.2.68 (.venv). Run `uv sync`.``
+message. An unreadable lock or venv is one warning line. A failing check still blocks.
+
 The recipe runs pytest with `-n auto --dist loadfile` when xdist imports and
 warns and runs serially otherwise; move any fixed-path fixture (`.db`,
 `.sqlite`, `/tmp/<name>`) to `tmp_path_factory` before a repo opts in.

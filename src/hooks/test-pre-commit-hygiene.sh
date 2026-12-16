@@ -698,6 +698,49 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# lockDrift: a mismatch approves with a warning; a failing check still blocks;
+# the marker path still warns.
+# ---------------------------------------------------------------------------
+DREPO="$TMPROOT/drift-repo"
+git init -q "$DREPO"
+printf '[[package]]\nname = "qdspy"\nversion = "0.2.68"\n' > "$DREPO/uv.lock"
+mkdir -p "$DREPO/.venv/lib/python3.12/site-packages/qdspy-0.2.57.dist-info"
+printf 'x\n' > "$DREPO/a.txt"
+git -C "$DREPO" add a.txt
+DTOP="$(git -C "$DREPO" rev-parse --show-toplevel)"
+write_drift_cfg() {
+    cat > "$TMPROOT/cfg-drift.json" <<EOF
+{ "version": 1, "repos": { "$DTOP": {
+  "shell": "bash", "setup": [],
+  "checks": [ { "name": "drift-check", "command": "$1" } ],
+  "lockDrift": [ { "lock": "uv.lock", "venv": ".venv", "packages": ["qdspy"] } ],
+  "timeoutMs": 10000 } } }
+EOF
+}
+write_drift_cfg true
+OUT=$(run_hook "$TMPROOT/cfg-drift.json" "$DREPO" "git commit -m test")
+check "lockDrift mismatch approves with a warning" "$OUT" "approve"
+if grep -q "PRE_COMMIT_HYGIENE warning: qdspy: installed 0.2.57, uv.lock 0.2.68" <<<"$OUT" && grep -q 'uv sync' <<<"$OUT" && ! grep -q '"deny"' <<<"$OUT"; then
+    echo "PASS: lockDrift warning carries the line and uv sync"
+    PASS=$((PASS + 1))
+else
+    echo "FAIL: lockDrift warning missing: $OUT"
+    FAIL=$((FAIL + 1))
+fi
+OUT=$(run_hook "$TMPROOT/cfg-drift.json" "$DREPO" "git commit -m test")
+if grep -q "PRE_COMMIT_HYGIENE warning" <<<"$OUT"; then
+    echo "PASS: lockDrift warns on the marker path too"
+    PASS=$((PASS + 1))
+else
+    echo "FAIL: lockDrift silent on the marker path: $OUT"
+    FAIL=$((FAIL + 1))
+fi
+rm -f "$DREPO/.git/.claude-last-hygiene"
+write_drift_cfg false
+OUT=$(run_hook "$TMPROOT/cfg-drift.json" "$DREPO" "git commit -m test")
+check "lockDrift plus a failing check still blocks" "$OUT" "block"
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 echo ""

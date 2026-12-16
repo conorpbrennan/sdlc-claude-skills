@@ -30,6 +30,7 @@ const commitCommand = require('./lib/commit-command');
 const hookOutput = require('./lib/hook-output');
 const gitRead = require('./lib/git-read');
 const steps = require('./lib/steps');
+const lockDrift = require('./lib/lock-drift');
 
 const hookTimer = timingLog.timer();
 const hookMeta = { hook: 'pre-commit-hygiene' };
@@ -64,6 +65,9 @@ let hookData = {};
 try { hookData = JSON.parse(fs.readFileSync(0, 'utf-8')); } catch (e) {}
 const input = hookData.tool_input?.command || '';
 
+// Set once the repo config is read; approve() carries it. Drift never blocks.
+let driftMessage = null;
+
 const shape = commitCommand.classifyCommitCommand(input);
 // An amend rewrites HEAD with whatever is staged, so it is gated like any
 // other commit.
@@ -92,7 +96,9 @@ if (shape.kind === 'unreliable') {
 
 // --- Helpers ---------------------------------------------------------------
 function approve() {
-    console.log(JSON.stringify({ decision: 'approve' }));
+    const out = { decision: 'approve' };
+    if (driftMessage) out.systemMessage = driftMessage;
+    console.log(JSON.stringify(out));
     process.exit(0);
 }
 
@@ -140,6 +146,25 @@ function loadConfig() {
     } catch (e) { return {}; }
 }
 
+// Builds the drift warning for the repo's lockDrift entries.
+//
+// Args:
+//   entries: the repo's `lockDrift` config value (array), or undefined.
+//   root: the repository toplevel.
+// Returns:
+//   the systemMessage text, or null when nothing drifts.
+function driftWarning(entries, root) {
+    if (!Array.isArray(entries)) return null;
+    const lines = [];
+    for (const entry of entries) {
+        try {
+            lines.push(...lockDrift.driftReport(entry, root));
+        } catch (e) { lines.push('lockDrift entry unreadable'); }
+    }
+    if (lines.length === 0) return null;
+    return 'PRE_COMMIT_HYGIENE warning: ' + lines.join('; ') + '. Run `uv sync`.';
+}
+
 function readMarker(file) {
     try {
         const [verdict, hash] = fs.readFileSync(file, 'utf-8').trim().split('\n');
@@ -172,6 +197,10 @@ hookMeta.repo = toplevel;
 const repos = loadConfig();
 const repoCfg = repos[toplevel];
 if (!repoCfg) { endHook('approve', { via: 'no-repo-config' }); approve(); }
+
+// Drift does not depend on the diff, so it runs before the marker short-circuit.
+// A bad config entry is a warning line, never a block.
+driftMessage = driftWarning(repoCfg.lockDrift, toplevel);
 
 const dir = repo.gitDir;
 const marker = path.resolve(dir, '.claude-last-hygiene');
