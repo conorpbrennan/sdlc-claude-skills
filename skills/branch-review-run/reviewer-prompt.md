@@ -83,7 +83,9 @@ Cross-file pass only. Read only the files in <pass files>, at most
 <pass file cap> files. Do not read the files in <deferred files>. Copy each of
 them under `## Seams deferred`, one bullet per file, after the findings. That
 section does not change the verdict. In any other pass, <pass file cap> and
-<deferred files> are "none": write no `## Seams deferred` section.
+<deferred files> are "none". When <pass files> is "none", read the files of your
+pass scope as before. When <deferred files> is "none", write no
+`## Seams deferred` section.
 
 ## Not read
 

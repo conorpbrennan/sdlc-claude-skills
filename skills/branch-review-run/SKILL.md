@@ -19,29 +19,37 @@ file. The reviewer criteria file is `<plugin>/agents/code-reviewer.md`.
    JSON. On `ok: false`, stop and relay the `error`. Show `warnings` to the
    user, and show it if `dirty` is true (the review reads HEAD, so
    uncommitted edits are not reviewed).
-2. Dispatch. Fill `reviewer-prompt.md`: `<repo>` is the `toplevel`, `<base>`
-   the `base`, `<head>` the `head`, `<report path>` a new temp file for each pass. `<plugin>` in the
-   prompt is the plugin path.
-   - Not over the cap (`overCap` false): dispatch ONE `sdlc:code-reviewer-deep`
-     sub-agent with `model` from the plan, the filled prompt, and the absolute
-     path of `<plugin>/agents/code-reviewer.md`. `<pass scope>` is "all files".
-   - Over the cap: one pass per entry of `groups`, with `<pass scope>` "files
-     in <label> only". Pass the group's `files` list in the reviewer scope.
-     Each group holds at most `passLines` changed lines, unless it is one file.
-     The group passes are read-only and may run in parallel, at most 4 at once.
-     Each has its own `<report path>`. Each writes a `## Seams` section.
+2. Dispatch. Fill `reviewer-prompt.md` with the table below. Every cell has a
+   value; "none" is a value. Each pass is a fresh sub-agent
+   (`sdlc:code-reviewer-deep`, `model` from the plan, the filled prompt, and the
+   absolute path of `<plugin>/agents/code-reviewer.md`). A round is the whole
+   set of passes.
+
+   | Placeholder | Group pass | Single pass (whole branch) | Cross-file pass | Follow-up (Not read) pass |
+   |---|---|---|---|---|
+   | `<repo>` | `toplevel` | `toplevel` | `toplevel` | `toplevel` |
+   | `<base>` | `base` | `base` | `base` | `base` |
+   | `<head>` | `head` | `head` | `head` | `head` |
+   | `<plugin>` | the plugin path | the plugin path | the plugin path | the plugin path |
+   | `<pass scope>` | files in <label> only (pass the group's `files` list) | all files | only the files named in the seams, interactions across directories only | only the files the original pass listed under Not read |
+   | `<report path>` | a new temp file | a new temp file | a new temp file | a new temp file |
+   | `<known findings>` | see the bullet below | see the bullet below | see the bullet below | see the bullet below |
+   | `<pass files>` | none | none | the kept seam files | none |
+   | `<pass file cap>` | none | none | the number `passFiles` from the plan | none |
+   | `<deferred files>` | none | none | the seam files cut by the cap, or none when no seam file was cut | none |
+
+   - Not over the cap (`overCap` false): dispatch ONE single pass.
+   - Over the cap: one group pass per entry of `groups`. Each group holds at
+     most `passLines` changed lines, unless it is one file. The group passes are
+     read-only and may run in parallel, at most 4 at once. Each writes a
+     `## Seams` section.
      The cross-file pass runs last, after every group pass has finished. Its
      file list is bounded: read the `## Seams` lines of every group report and
      list the files they name. The items after `None found, checked:` are not
      seam files. Keep at most `passFiles` (from the plan) of them, taking the
-     seams that cross the most directories first. `<pass files>` is the kept
-     list, `<pass file cap>` is the number `passFiles`, and `<deferred files>`
-     is the list of cut files (the reviewer does not read them). `<pass scope>`
-     is "only the files named in the seams, interactions across directories
-     only". If no group report has a seam line, the cross-file pass has no
-     files and is skipped. In group, single and follow-up passes, fill
-     `<pass file cap>` and `<deferred files>` with "none". Each pass is
-     a fresh sub-agent. A round is the whole set of passes.
+     seams that cross the most directories first. The reviewer does not read
+     the cut files. If no group report has a seam line, the cross-file pass has
+     no files and is skipped.
    - `<known findings>`: in the first round it is "none". In a later round run
      `node <plugin>/src/hooks/branch-review-cli.js known <every report of the
      last round>` and paste its output. Never fill it in the first round.

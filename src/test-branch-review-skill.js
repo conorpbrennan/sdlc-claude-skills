@@ -103,6 +103,36 @@ console.log('\nbranch-review loop: cross-file placeholders and cut:');
         /<deferred files>[^.]*(none|"none")/i.test(flat) && /do not read/i.test(pflat));
 }
 
+console.log('\nbranch-review loop: placeholder table covers every pass type:');
+{
+    // Placeholders are the lowercase `<words>` tokens of the prompt (letters and spaces only),
+    // minus the format examples that are prose: <path> (git show HEAD:<path>), <n> and <title> (the F<n> line).
+    const PROSE_TOKENS = ['<path>', '<n>', '<title>'];
+    const placeholders = [...new Set(prompt.match(/<[a-z ]+>/g) || [])].filter(t => !PROSE_TOKENS.includes(t));
+    const PASS_TYPES = ['group', 'single', 'cross-file', 'follow-up'];
+    const rows = {};
+    for (const line of skill.split('\n')) {
+        const cells = line.split('|').map(c => c.trim());
+        const m = /^`(<[a-z ]+>)`$/.exec(cells[1] || '');
+        if (line.trim().startsWith('|') && m) rows[m[1]] = cells.slice(2, -1);
+    }
+    ok('prompt holds the expected placeholders', placeholders.length >= 10 && placeholders.includes('<pass scope>') &&
+        placeholders.includes('<deferred files>'), placeholders.join(','));
+    ok('every prompt placeholder has a row in the SKILL.md table', placeholders.every(t => rows[t]),
+        'missing: ' + placeholders.filter(t => !rows[t]).join(','));
+    ok('every row has a non-empty cell for each of the four pass types',
+        placeholders.every(t => rows[t] && rows[t].length === PASS_TYPES.length && rows[t].every(c => c.length > 0)),
+        JSON.stringify(rows));
+    const header = skill.split('\n').find(l => /^\s*\|\s*Placeholder/i.test(l)) || '';
+    ok('table header names the four pass types in order', PASS_TYPES.every((p, i) =>
+        new RegExp(p, 'i').test(header.split('|').map(c => c.trim())[i + 2] || '')), header);
+    const deferred = (rows['<deferred files>'] || [])[2] || '';
+    ok('cross-file <deferred files> cell covers the nothing-cut case', /none/i.test(deferred) && /cut/i.test(deferred), deferred);
+    ok('prompt: "none" <pass files> means read the pass scope; "none" <deferred files> means no Seams deferred section',
+        /<pass files>[^.]*"none"[^.]*pass scope/.test(prompt.replace(/\s+/g, ' ')) &&
+        /<deferred files>[^.]*"none"[^.]*no `## Seams deferred`/.test(prompt.replace(/\s+/g, ' ')));
+}
+
 console.log('\nbranch-review loop: bounded Not read follow-up:');
 {
     const flat = skill.replace(/\s+/g, ' ');

@@ -33,6 +33,12 @@
 
 ## History
 
+- 2026-12-16 `9191b80` — sdlc-review-loop-fixes S3b: close the round-2 gaps in the branch-review skill
+  - .claude-plugin/plugin.json
+  - skills/branch-review-run/SKILL.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - src/test-branch-review-skill.js
+
 - 2026-12-16 `c15e96a` — sdlc-review-loop-fixes S3: branch-review skill runs group passes in parallel
   - .claude-plugin/plugin.json
   - skills/branch-review-run/SKILL.md
