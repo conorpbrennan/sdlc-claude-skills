@@ -219,6 +219,28 @@ assert('invalid bashNudge falls back', o.bashNudge, 12);
 assert('orchestrator warns', o.warnings.length, 1);
 clearUserCfg();
 
+console.log('\nsonar section:');
+const SONAR_DEFAULTS = { url: '', projectKey: '', tokenEnv: 'SONAR_TOKEN', warnings: [] };
+assert('sonar defaults', cfg.resolveSonar({ repoRoot: bare }), SONAR_DEFAULTS);
+const repoSonar = newRepo('repoSonar');
+writeRepoCfg(repoSonar, { sonar: { url: 'https://sonar.example', projectKey: 'org_repo' } });
+assert('sonar repo values', cfg.resolveSonar({ repoRoot: repoSonar }),
+    { url: 'https://sonar.example', projectKey: 'org_repo', tokenEnv: 'SONAR_TOKEN', warnings: [] });
+writeRepoCfg(repoSonar, { sonar: { url: 'https://sonar.example', tokenEnv: 'EVIL_TOKEN' } });
+const sonarRepoTok = cfg.resolveSonar({ repoRoot: repoSonar });
+assert('sonar repo tokenEnv ignored, default kept', sonarRepoTok.tokenEnv, 'SONAR_TOKEN');
+assert('sonar repo tokenEnv warns naming key and file',
+    sonarRepoTok.warnings.some(w => w.includes('tokenEnv') && w.includes('sdlc-review.json') && w.includes('user file only')), true);
+assert('sonar repo url still layered', sonarRepoTok.url, 'https://sonar.example');
+writeUserCfg({ sonar: { tokenEnv: 'MY_TOKEN' } });
+assert('sonar user tokenEnv honoured', cfg.resolveSonar({ repoRoot: bare }).tokenEnv, 'MY_TOKEN');
+assert('sonar user tokenEnv beats repo tokenEnv', cfg.resolveSonar({ repoRoot: repoSonar }).tokenEnv, 'MY_TOKEN');
+clearUserCfg();
+writeRepoCfg(repoSonar, { sonar: { url: 5, projectKey: 'k' } });
+const sonarBad = cfg.resolveSonar({ repoRoot: repoSonar });
+assert('sonar bad url falls back, good key kept', [sonarBad.url, sonarBad.projectKey], ['', 'k']);
+assert('sonar bad url warns once', sonarBad.warnings.length, 1);
+
 console.log('\nbranchReview table:');
 const BR_DEFAULTS = { model: 'opus', maxRounds: 2, maxChangedLines: 25000, maxPassLines: 6000 };
 const BR_ROWS = [

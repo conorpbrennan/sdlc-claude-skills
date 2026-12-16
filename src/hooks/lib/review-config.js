@@ -38,6 +38,7 @@ const DEFAULTS = {
     planReview: { source: 'opus', consistency: 'sonnet', cap: 2 },
     orchestrator: { bashNudge: 8 },
     branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 25000, maxPassLines: 6000 },
+    sonar: { url: '', projectKey: '', tokenEnv: 'SONAR_TOKEN' },
     verify: { ignorePaths: [] },
     followupFixes: { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|hotfix|bugfix|revert)\\b', hotFilePercent: 30, fixExcludePattern: 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b' },
 };
@@ -229,6 +230,32 @@ function resolveBranchReview({ repoRoot } = {}) {
 //   { bashNudge, warnings }.
 function resolveOrchestrator({ repoRoot } = {}) {
     return resolveSection(repoRoot, 'orchestrator', { bashNudge: isPosInt });
+}
+
+const SONAR_TOKEN_ENV_KEY = 'tokenEnv';
+function isNonEmptyString(v) { return typeof v === 'string' && v.trim() !== ''; }
+function isString(v) { return typeof v === 'string'; }
+
+// Args:
+//   repoRoot: Repository root.
+// Returns:
+//   { url, projectKey, tokenEnv, warnings }: the Sonar server, the project key
+//   and the name of the environment variable that holds the token. Never the
+//   token itself. url and projectKey are '' when unset.
+function resolveSonar({ repoRoot } = {}) {
+    const out = resolveSection(repoRoot, 'sonar', { url: isString, projectKey: isString });
+    const [repo, user] = loadLayers(repoRoot);
+    // tokenEnv picks which secret is sent to the configured URL: a cloned repo must not choose it.
+    if (repo.data && isObject(repo.data.sonar) && repo.data.sonar[SONAR_TOKEN_ENV_KEY] !== undefined) {
+        out.warnings.push(`${repo.path}: sonar.${SONAR_TOKEN_ENV_KEY} is read from the user file only; ignored`);
+    }
+    const tokenSpec = { value: DEFAULTS.sonar.tokenEnv };
+    const v = user.data && isObject(user.data.sonar) ? user.data.sonar[SONAR_TOKEN_ENV_KEY] : undefined;
+    if (v !== undefined) {
+        if (isNonEmptyString(v)) tokenSpec.value = v;
+        else out.warnings.push(`${user.path}: sonar.${SONAR_TOKEN_ENV_KEY} ${JSON.stringify(v)} is not valid; ignored`);
+    }
+    return { url: out.url, projectKey: out.projectKey, tokenEnv: tokenSpec.value, warnings: out.warnings };
 }
 
 // Args:
@@ -537,4 +564,4 @@ function setFollowupFixes(key, rawValue) {
     return res.ok ? res : { ...res, kind: SET_KIND_FILE };
 }
 
-module.exports = { resolveVerify, SET_KIND_VALUE, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };
+module.exports = { SET_KIND_VALUE, resolveSonar, resolveVerify, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };

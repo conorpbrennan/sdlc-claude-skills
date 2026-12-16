@@ -296,8 +296,8 @@ assert('every hook script in src/hooks/ is wired in hooks.json',
 
 console.log('\nSkills at the plugin layout paths:');
 const skillDirs = listDir(SKILLS_DIR).filter(e => e.isDirectory()).map(e => e.name).sort();
-assert('skills/ holds the five shipped skills', skillDirs,
-    ['branch-review-run', 'code-review-implementer', 'code-review-pre-commit', 'english-prose', 'plan-spec']);
+assert('skills/ holds the six shipped skills', skillDirs,
+    ['branch-review-run', 'code-review-implementer', 'code-review-pre-commit', 'english-prose', 'plan-spec', 'sonar-triage']);
 for (const dir of skillDirs) {
     assert(`skills/${dir}/SKILL.md name matches its directory`,
         frontmatterName(path.join(SKILLS_DIR, dir, 'SKILL.md')), dir);
@@ -311,8 +311,8 @@ for (const dir of skillDirs) {
 console.log('\nAgents at the plugin layout paths:');
 const agentFiles = listDir(AGENTS_DIR)
     .filter(e => e.isFile() && e.name.endsWith('.md')).map(e => e.name).sort();
-assert('agents/ holds the implementer, the two review agents and the verifier', agentFiles,
-    ['code-reviewer-deep.md', 'code-reviewer.md', 'implementer.md', 'verifier.md']);
+assert('agents/ holds the implementer, the two review agents, the sonar reader and the verifier', agentFiles,
+    ['code-reviewer-deep.md', 'code-reviewer.md', 'implementer.md', 'sonar-reader.md', 'verifier.md']);
 for (const file of agentFiles) {
     const name = frontmatterName(path.join(AGENTS_DIR, file));
     assert(`agents/${file} has a name`, typeof name === 'string' && name.length > 0, true);
