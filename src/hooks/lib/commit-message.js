@@ -154,12 +154,17 @@ function readSegmentMessages(seg, ctx) {
 //   command: the whole Bash command.
 //   opts: { cwd } -- where a relative message file is read from.
 // Returns:
-//   { texts, problem }: every message text of every `git commit` in the
-//   command, and the first reason one could not be read (else null).
-//   Trailers are part of `texts`: S7 treats a trailer as part of the message.
-//   This function does not report `dynamic`: for `-m "$(cat <<EOF ...)"` the
-//   texts hold the literal `$(cat ...)` source, not the message, so S7 must
-//   treat that as unreadable or use readSegmentMessages.
+//   { texts, problem, dynamic }: every message text of every `git commit` in
+//   the command, the first reason one could not be read (else null), and
+//   whether any commit has a -m value only known when the shell runs.
+//   Trailers are part of `texts`: the pre-commit review's refactor
+//   declaration treats a trailer as part of the message.
+//   For a dynamic -m (`-m "$(cat <<EOF ...)"`) the texts hold the literal
+//   shell source, not the message: the caller must treat `dynamic: true` as
+//   "message unknown".
+//   A commit with no message source (`hasMessage` false, such as
+//   `--amend --no-edit --trailer "K: v"`) returns before its trailers are
+//   added, so it adds nothing to `texts`.
 //   On a problem, `texts` holds what was read before it and omits the failing
 //   commit's trailers (they are appended after its files are read).
 function readCommitMessages(command, opts) {
@@ -167,13 +172,15 @@ function readCommitMessages(command, opts) {
     const segments = tokenize(command);
     const changesDirectory = segments.some(seg => findDirectoryChange(seg.words) !== null);
     const texts = [];
+    let dynamic = false;
     for (const seg of segments) {
         const got = readSegmentMessages(seg, { command, cwd, changesDirectory });
         if (!got) continue;
         texts.push(...got.texts);
-        if (got.problem) return { texts, problem: got.problem };
+        dynamic = dynamic || got.dynamic;
+        if (got.problem) return { texts, problem: got.problem, dynamic };
     }
-    return { texts, problem: null };
+    return { texts, problem: null, dynamic };
 }
 
 module.exports = { readCommitMessages, readSegmentMessages };

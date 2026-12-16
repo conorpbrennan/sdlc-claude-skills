@@ -43,6 +43,12 @@
 
 ## History
 
+- 2026-12-16 `8285031` — sdlc-review-loop-fixes S6: one shared reader returns a commit's message text
+  - .claude-plugin/plugin.json
+  - src/hooks/enforce-co-author.js
+  - src/hooks/lib/commit-message.js
+  - src/hooks/test-commit-message.js
+
 - 2026-12-16 `ea395ec` — sdlc-review-loop-fixes S5: hygiene hook warns when a venv drifts from uv.lock
   - .claude-plugin/plugin.json
   - .claude/hygiene-repos.json.example

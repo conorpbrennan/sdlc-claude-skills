@@ -42,6 +42,9 @@ const rows = [
     { name: 'amend that keeps its message', cmd: 'git commit --amend --no-edit', texts: [] },
     { name: 'non-commit first part', cmd: 'git add x && git commit -m a', texts: ['a'] },
     { name: 'relative path behind cd', cmd: 'cd d && git commit -F m', problem: 'This command runs git from another directory' },
+    { name: 'dynamic -m', cmd: 'git commit -m "$(cat <<\'EOF\'\nx\nEOF\n)"', texts: ['$(cat <<\'EOF\'\nx\nEOF\n)'], dynamic: true },
+    { name: 'only the second commit is dynamic', cmd: 'git commit -m a && git commit -m "$(date)"', texts: ['a', '$(date)'], dynamic: true },
+    { name: '--trailer with = separator', cmd: 'git commit -m a --trailer "Refactor=x"', texts: ['a', 'Refactor: x'] },
     { name: 'stdin that is not one heredoc', cmd: 'cat m | git commit -F -', problem: 'The commit message on stdin can only be checked' },
 ];
 
@@ -49,7 +52,7 @@ console.log('message sources');
 for (const row of rows) {
     const got = readCommitMessages(row.cmd, { cwd: sb });
     if (row.problem === undefined) {
-        assert(row.name, got, { texts: row.texts, problem: null });
+        assert(row.name, got, { texts: row.texts, problem: null, dynamic: row.dynamic === true });
     } else {
         assert(row.name, !!got.problem && got.problem.startsWith(row.problem), true);
         // A row that names texts also pins what was read before the problem.
