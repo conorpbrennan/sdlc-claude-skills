@@ -1,0 +1,25 @@
+# Sdlc Review Loop Fixes
+
+**Requirement**: Fix the sdlc review loop per tmp/PLAN-sdlc-review-loop-fixes-2026-12-16.md: branch-review reports and splits that finish inside the turn budget, declared-refactor TDD trailer, Sonar tool and skill gaps, and a write-time complexity check.
+
+**Started**: 2026-12-16
+**Last updated**: 2026-12-16
+**Branch**: sdlc-review-loop-fixes
+
+## Acceptance
+
+1. Running `bash tools/run-tests.sh` exits 0.
+2. Running `claude plugin validate .` exits 0 and `node tools/plugin-version.js check` exits 0.
+3. Running `node src/hooks/branch-review-cli.js plan` prints `passFiles` and `excluded`.
+
+## Files involved
+
+- .claude-plugin/plugin.json
+- src/hooks/branch-review-cli.js
+- src/hooks/lib/branch-report.js
+- src/hooks/test-branch-report.js
+- src/hooks/test-branch-review-cli.js
+
+## History
+
+<!-- populated on commit -->

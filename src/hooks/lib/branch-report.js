@@ -29,6 +29,12 @@ const FILE_LINE = /[\w./\\-]+\.\w+:\d+/;
 const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S*/gi;
 const NONE_FOUND = /^\s*(?:[-*+]\s+)?none found, checked:(.*)$/i;
 const ITEM_SPLIT = /[,;]/;
+const NOT_READ_HEADING = /^##\s+Not read\s*$/i;
+const FINDING_FULL = /^###\s+(F\d+)\s+(CONFIRMED|PLAUSIBLE)\s+(CRITICAL|IMPORTANT|ADVISORY)\b\s*(.*)$/;
+const BULLET = /^\s*[-*+]\s+/;
+const NEAR_MISS = /\b[\w./-]+:\d+\b|\(\d+\)|\blines? \d+(?:-\d+)?\b/g;
+const MAX_NEAR_MISSES = 2;
+const MAX_NOT_READ_LISTED = 5;
 
 // Args:
 //   body: string[], the lines of one section, heading excluded.
@@ -46,10 +52,75 @@ function sectionKind(body) {
 }
 
 // Args:
+//   body: string[], the lines of one section, heading excluded.
+// Returns:
+//   string[]: up to two tokens that look like evidence but fail FILE_LINE, for the problem line.
+function nearMisses(body) {
+    const found = [];
+    for (const line of body) {
+        for (const tok of line.replace(URL_TOKEN, ' ').match(NEAR_MISS) || []) {
+            if (!found.includes(tok)) found.push(tok);
+        }
+    }
+    return found.slice(0, MAX_NEAR_MISSES);
+}
+
+// Args:
+//   body: string[], the lines of one section, heading excluded.
+//   n: number, the question number.
+// Returns:
+//   string: the problem line for a section with neither evidence nor a none-found line.
+function badSectionProblem(body, n) {
+    const tail = 'no "None found, checked:" line with two or more items.';
+    const saw = nearMisses(body);
+    if (saw.length === 0) return 'Q' + n + ' has no file:line evidence and ' + tail;
+    return 'Q' + n + ' has no evidence in the form path/file.ext:NN (saw ' + saw.map(t => '"' + t + '"').join(', ') + ') and ' + tail;
+}
+
+// Args:
+//   lines: string[], the whole report.
+// Returns:
+//   { findings: Array<{ id, status, severity, title, evidence }>, notRead: string[] }.
+//   A finding's body runs from its heading to the next `### F` or `## ` heading;
+//   `evidence` is the first path:NN in that body or null. Malformed finding
+//   headings are not listed (parseReport reports them).
+function scanFindingsAndNotRead(lines) {
+    const findings = [];
+    const notRead = [];
+    let mode = null;
+    let bodyLines = [];
+    const closeFinding = () => {
+        if (mode !== 'finding') return;
+        const hit = FILE_LINE.exec(bodyLines.join('\n').replace(URL_TOKEN, ' '));
+        findings[findings.length - 1].evidence = hit ? hit[0] : null;
+    };
+    for (const line of lines) {
+        if (SECTION_END.test(line)) {
+            closeFinding();
+            bodyLines = [];
+            const f = FINDING_FULL.exec(line);
+            if (f) {
+                findings.push({ id: f[1], status: f[2], severity: f[3], title: f[4].trim(), evidence: null });
+                mode = 'finding';
+            } else {
+                mode = NOT_READ_HEADING.test(line) ? 'not-read' : null;
+            }
+        } else if (mode === 'finding') {
+            bodyLines.push(line);
+        } else if (mode === 'not-read' && BULLET.test(line)) {
+            notRead.push(line.replace(BULLET, '').trim().replace(/^`|`$/g, ''));
+        }
+    }
+    closeFinding();
+    return { findings, notRead };
+}
+
+// Args:
 //   text: any; a non-string is read as empty.
 // Returns:
 //   { verdict: string, sections: Array<{ n: number, ok: boolean, kind: string }>,
-//     confirmed: number, plausible: number, blocking: number, problems: string[] }
+//     confirmed: number, plausible: number, blocking: number, problems: string[],
+//     findings: Array<{ id, status, severity, title, evidence }>, notRead: string[] }
 //   Never throws. `sections` always has seven entries, n 1 to 7.
 function parseReport(text) {
     const lines = (typeof text === 'string' ? text : '').split(/\r?\n/);
@@ -106,7 +177,7 @@ function parseReport(text) {
             const kind = sectionKind(bodies[n]);
             sections.push({ n, ok: kind !== KIND_BAD, kind });
             if (kind === KIND_BAD) {
-                problems.push('Q' + n + ' has no file:line evidence and no "None found, checked:" line with two or more items.');
+                problems.push(badSectionProblem(bodies[n], n));
             }
         }
     }
@@ -115,7 +186,12 @@ function parseReport(text) {
         problems.push(blocking + ' CONFIRMED CRITICAL finding(s) block the branch.');
     }
 
-    return { verdict: problems.length === 0 ? PASS : FAIL, sections, confirmed, plausible, blocking, problems };
+    const { findings, notRead } = scanFindingsAndNotRead(lines);
+    if (notRead.length > 0) {
+        problems.push(notRead.length + ' changed files were not read: ' + notRead.slice(0, MAX_NOT_READ_LISTED).join(', '));
+    }
+
+    return { verdict: problems.length === 0 ? PASS : FAIL, sections, confirmed, plausible, blocking, problems, findings, notRead };
 }
 
 module.exports = { parseReport };

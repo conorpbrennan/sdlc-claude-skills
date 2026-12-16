@@ -3,6 +3,7 @@
 //
 //   node branch-review-cli.js plan [--repo <path>]
 //   node branch-review-cli.js check-report <file>
+//   node branch-review-cli.js known <report>...
 //   node branch-review-cli.js enable [--mode advisory|enforce] [--repo <path>]
 //   node branch-review-cli.js disable [--repo <path>]
 //   node branch-review-cli.js status [--repo <path>]
@@ -32,6 +33,7 @@ const { RECIPE_TAG, readBranch, resolveBase, numstat, groupByLines, markerRecipe
 
 const CMD_PLAN = 'plan';
 const CMD_CHECK = 'check-report';
+const CMD_KNOWN = 'known';
 const CMD_ENABLE = 'enable';
 const CMD_DISABLE = 'disable';
 const CMD_STATUS = 'status';
@@ -55,7 +57,7 @@ const VERDICT_PASS = 'PASS';
 const EXIT_OK = 0;
 const EXIT_FAIL = 1;
 const EXIT_USAGE = 2;
-const USAGE = 'usage: branch-review-cli.js plan [--repo <path>] | check-report <file>'
+const USAGE = 'usage: branch-review-cli.js plan [--repo <path>] | check-report <file> | known <report>...'
     + ' | enable [--mode advisory|enforce] [--repo <path>] | disable [--repo <path>] | status [--repo <path>]';
 
 // Args: argv - the arguments after the script name.
@@ -175,6 +177,36 @@ function checkReport(positional) {
     return res.verdict === VERDICT_PASS ? EXIT_OK : EXIT_FAIL;
 }
 
+// Args: positional - one or more report paths after `known`.
+// Returns: the exit code; prints one markdown line per finding,
+// `- F<n> <STATUS> <SEVERITY> <title> (<evidence>)`, de-duplicated on title and
+// evidence across the reports. Reads only. No path, or an unreadable one, exits 2.
+function known(positional) {
+    if (positional.length === 0) {
+        console.error(USAGE);
+        return EXIT_USAGE;
+    }
+    const seen = new Set();
+    const lines = [];
+    for (const file of positional) {
+        let text;
+        try {
+            text = fs.readFileSync(file, 'utf-8');
+        } catch (e) {
+            console.error('could not read ' + file + ': ' + String((e && e.message) || e).split('\n')[0]);
+            return EXIT_USAGE;
+        }
+        for (const f of parseReport(text).findings) {
+            const key = f.title + '\n' + f.evidence;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            lines.push('- ' + f.id + ' ' + f.status + ' ' + f.severity + ' ' + f.title + ' (' + f.evidence + ')');
+        }
+    }
+    if (lines.length > 0) console.log(lines.join('\n'));
+    return EXIT_OK;
+}
+
 // Args: parsed - a parseArgs result for enable, disable or status.
 // Returns: string | null, the usage error, or null when the arguments are valid.
 function repoCommandError(parsed) {
@@ -290,6 +322,7 @@ function main(argv) {
         console.log(JSON.stringify(out));
         return out.ok === false ? EXIT_FAIL : EXIT_OK;
     }
+    if (sub === CMD_KNOWN && !error) return known(positional);
     if (error || (sub !== CMD_PLAN && sub !== CMD_CHECK)) {
         console.error(error || USAGE);
         return EXIT_USAGE;

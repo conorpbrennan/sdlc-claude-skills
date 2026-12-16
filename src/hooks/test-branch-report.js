@@ -94,5 +94,24 @@ check('counts', counts.confirmed === 2 && counts.plausible === 1 && counts.block
     JSON.stringify([counts.confirmed, counts.plausible, counts.blocking]));
 check('none-found kind', parseReport(build({ bodies: { 4: NONE_OK } })).sections[3].kind === 'none-found', 'kind not none-found');
 
+// Findings and the Not read section.
+console.log('findings and not-read:');
+const F_TWO = '### F1 CONFIRMED IMPORTANT Slow loop\nSee src/a.js:12 for it.\n### F2 PLAUSIBLE ADVISORY Naming\nNo location given.';
+const findingsRows = [
+    ['two findings, evidence and null', build({ extra: F_TWO }),
+        r => r.findings.length === 2 && r.findings[0].evidence === 'src/a.js:12' && r.findings[1].evidence === null
+            && r.findings[0].id === 'F1' && r.findings[0].status === 'CONFIRMED' && r.findings[0].severity === 'IMPORTANT' && r.findings[0].title === 'Slow loop'],
+    ['Not read with two bullets fails', build({ extra: '## Not read\n- src/x.js\n- src/y.js' }),
+        r => r.verdict === 'FAIL' && r.notRead.length === 2 && r.problems.some(p => /2 changed files were not read/.test(p))],
+    ['empty Not read leaves the verdict', build({ extra: '## Not read\n' }),
+        r => r.verdict === 'PASS' && r.notRead.length === 0],
+];
+for (const [name, report, ok] of findingsRows) {
+    const got = parseReport(report);
+    check(name, ok(got), JSON.stringify([got.verdict, got.findings, got.notRead, got.problems]));
+}
+const near = parseReport(build({ bodies: { 3: 'see workflow:57' } }));
+check('near-miss evidence is quoted in the problem', near.problems.some(p => /Q3/.test(p) && p.includes('workflow:57')), JSON.stringify(near.problems));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

@@ -109,7 +109,7 @@ function run(args, cwd, reposFile, extraEnv) {
     } catch (e) {
         json = null;
     }
-    return { status: r.status, json, stderr: r.stderr };
+    return { status: r.status, json, stderr: r.stderr, stdout: r.stdout };
 }
 
 // Args: repo - a repository; cap - number; passLines - optional number. Writes the repo config with that cap and pass size.
@@ -253,6 +253,16 @@ for (const [name, file, wantStatus, wantVerdict] of reportRows) {
     const res = run([CHECK, file], SCRATCH, null);
     assert(name + ' (exit, verdict)', [res.status, res.json ? res.json.verdict : undefined], [wantStatus, wantVerdict]);
 }
+
+// known: one line per finding across reports, de-duplicated on title and evidence.
+const findingBlock = (id, title, ev) => '### F' + id + ' CONFIRMED IMPORTANT ' + title + '\nSee ' + ev + ' here.\n';
+const knownA = reportFile('known-a.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', findingBlock(1, 'Slow loop', 'src/a.js:12') + findingBlock(2, 'Bad name', 'src/b.js:3') + 'BRANCH_GATE: FAIL'));
+const knownB = reportFile('known-b.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', findingBlock(1, 'Slow loop', 'src/a.js:12') + findingBlock(2, 'New one', 'src/c.js:9') + 'BRANCH_GATE: FAIL'));
+const knownRes = run(['known', knownA, knownB], SCRATCH, null);
+assert('known prints one line per finding across two reports, de-duplicated',
+    [knownRes.status, knownRes.stdout.trim().split('\n')],
+    [EXIT_OK, ['- F1 CONFIRMED IMPORTANT Slow loop (src/a.js:12)', '- F2 CONFIRMED IMPORTANT Bad name (src/b.js:3)', '- F2 CONFIRMED IMPORTANT New one (src/c.js:9)']]);
+assert('known on a missing file exits 2', run(['known', path.join(SCRATCH, 'no-such.md')], SCRATCH, null).status, EXIT_USAGE);
 
 // Args: file - a path. Returns: string | null, the file's text or null when missing.
 const slurp = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : null);
