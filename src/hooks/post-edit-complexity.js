@@ -103,14 +103,20 @@ function linesOf(text, at, piece) {
 //   file: path of the saved file.
 // Returns:
 //   {from, to} (1-based, inclusive), or null when nothing can be located.
+//   Also null when the edit is ambiguous: replace_all, or a new_string that
+//   occurs more than once in the saved file. The whole new_string is the
+//   string that must be unique, because it is what the Edit wrote verbatim;
+//   a unique piece pins the edit even if its stripped body repeats elsewhere.
+//   A missed report is acceptable, a report on an untouched function is not.
 function touchedRange(input, file) {
     if (input.tool_name === TOOL_WRITE) return { from: 1, to: Infinity };
     if (input.tool_name !== TOOL_EDIT) return null;
     const piece = input.tool_input.new_string;
     if (typeof piece !== 'string' || !piece) return null;
+    if (input.tool_input.replace_all === true) return null;
     const text = fs.readFileSync(file, 'utf8');
     const at = text.indexOf(piece);
-    if (at < 0) return null;
+    if (at < 0 || text.indexOf(piece, at + 1) >= 0) return null;
     return linesOf(text, at, piece);
 }
 

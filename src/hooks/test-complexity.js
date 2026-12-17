@@ -342,6 +342,9 @@ const EDGE_CASES = {
     trailingCrlf: { text: 'X = 1\r\n' + NESTED_LOOPS, piece: 'X = 1\r\n' },
     onlyNewlines: { text: 'X = 1\n\n\n' + NESTED_LOOPS, piece: '\n\n' },
     leadingLf: { text: NESTED_LOOPS.trimEnd() + '\nY = 2\n', piece: '\nY = 2' },
+    // The piece is in f (over limit) and again in h; the first match is f, the real edit may be h.
+    repeatedPiece: { text: NESTED_LOOPS + 'def h(x):\n    x -= 1\n', piece: 'x -= 1' },
+    replaceAll: { text: NESTED_LOOPS, piece: 'x -= 1', replaceAll: true },
 };
 
 // Args:
@@ -353,7 +356,7 @@ function edgeSilent(name) {
     const w = hookWorld({ ruff: true });
     const ev = writeEvent(w, 'a.py', c.text);
     ev.tool_name = 'Edit';
-    ev.tool_input = { file_path: ev.tool_input.file_path, old_string: 'zz', new_string: c.piece };
+    ev.tool_input = { file_path: ev.tool_input.file_path, old_string: 'zz', new_string: c.piece, replace_all: c.replaceAll === true };
     const r = runHook(w, ev);
     return r.status === 0 && r.out === '';
 }
@@ -472,6 +475,10 @@ const checks = [
     ['Edit with a CRLF trailing newline does not report the next function', () => edgeSilent('trailingCrlf')],
     ['Edit that is only newlines is silent', () => edgeSilent('onlyNewlines')],
     ['Edit that starts with a newline does not report the function above', () => edgeSilent('leadingLf')],
+    ['Edit whose new_string also occurs earlier in the file is silent', () => edgeSilent('repeatedPiece')],
+    ['Edit with replace_all is silent', () => edgeSilent('replaceAll')],
+    // Guard: hookEditTouches uses a unique new_string, so a unique match still reports.
+    ['Edit with a unique new_string still reports the over-limit function', hookEditTouches],
     ['hook fails open when the file is not valid Python', hookInvalidPython],
     ['hook falls back to C901 when the scorer is missing', hookFallbackC901],
     ['hook reports PT018 and PT011 on touched lines only', hookPtTouchedOnly],

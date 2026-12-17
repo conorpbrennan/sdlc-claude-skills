@@ -317,7 +317,7 @@ With `ruff` on PATH it also runs `ruff check --select PT018,PT011` and reports h
 The commit-time check is scoped to changed lines and is owned by the S4 hygiene change, not by this hook.
 
 Known gaps:
-- A `new_string` that also occurs earlier in the file maps to the first match, so the touched lines can be wrong.
+- An ambiguous edit makes the hook silent: a `new_string` that occurs more than once in the saved file, or an Edit with `replace_all`. A missed report is accepted; a false one is not.
 - Lone-CR line endings are not handled.
 - The `additionalContext` output shape is not confirmed against the Claude Code docs.
 
