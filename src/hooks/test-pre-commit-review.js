@@ -1983,6 +1983,23 @@ try {
     }
     fs.rmSync(cfgOff, { force: true });
 
+    // A relative -F path is read from the shell's directory, as git reads it.
+    for (const [name, subMsg, rootMsg, wantFull, expectText] of [
+        ['-F from a subdirectory reads sub/msg.txt, not the root file', declare('tests/test_app.py'), 'refactor app\n', true, 'declares a refactor'],
+    ]) {
+        const dir = buildRepo(HEAD_WITH_TEST);
+        try {
+            fs.mkdirSync(path.join(dir, 'sub'));
+            if (subMsg !== null) fs.writeFileSync(path.join(dir, 'sub', 'msg.txt'), subMsg, 'utf-8');
+            fs.writeFileSync(path.join(dir, 'msg.txt'), rootMsg, 'utf-8');
+            r = runMandate({}, { ...FILE_CMD, cwd: path.join(dir, 'sub') });
+            const text = JSON.stringify(r);
+            assert(name, text.includes(expectText) && (wantFull ? !tddBlocked(r) : tddBlocked(r)), true);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
+
     console.log('\n[UNIT] The marker hash ignores external diff drivers:');
     cleanAll();
     {

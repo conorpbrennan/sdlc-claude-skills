@@ -838,7 +838,7 @@ function findRefactorDeclaration(read) {
 //   carrying `refactorProblem`.
 function declaredRefactorVerdict(command, changedPaths, toplevel) {
     if (!command || !tddOrder.declaredRefactorEnabled()) return null;
-    const found = findRefactorDeclaration(commitMessage.readCommitMessages(command, { cwd: toplevel || undefined }));
+    const found = findRefactorDeclaration(commitMessage.readCommitMessages(command));
     const blocked = problem => ({ action: 'block', status: 'no_tests', reason: 'no_tests', refactorProblem: problem });
     if (found.problem) return blocked(found.problem);
     if (!found.declaration) return null;

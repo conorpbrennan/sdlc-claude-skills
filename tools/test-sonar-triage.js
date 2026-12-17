@@ -408,15 +408,42 @@ async function testEnvTokenAndAccept() {
     const start = fake.requests.length;
     const acc = await run(['mark', 'K2', '--as', 'accept', '--comment', 'ok by design', '--yes', '--repo', repo2]);
     const [r1, r2] = fake.requests.slice(start);
-    ok('mark --as accept --comment posts do_transition then add_comment',
-        acc.status === 0 && r1 && r2 && r1.url === '/api/issues/do_transition' && r1.body === 'issue=K2&transition=accept'
-        && r2.url === '/api/issues/add_comment' && r2.body === 'issue=K2&text=ok+by+design', { acc, r1, r2 });
+    ok('mark --as accept --comment posts add_comment then do_transition',
+        acc.status === 0 && r1 && r2 && r2.url === '/api/issues/do_transition' && r2.body === 'issue=K2&transition=accept'
+        && r1.url === '/api/issues/add_comment' && r1.body === 'issue=K2&text=ok+by+design', { acc, r1, r2 });
 
     const dry = await run(['mark', 'K3', '--as', 'accept', '--repo', repo2]);
     ok('mark without --yes sends no request', dry.status === 2 && fake.requests.length === start + 2, dry);
 
     ok('no output line contains the token', outputs.every(o => !o.includes(TOKEN)), outputs.length);
     fs.unlinkSync(userCfg);
+    fake.close();
+}
+
+// mark --comment: a failed step can be retried with the same command.
+async function testMarkRetry() {
+    console.log('mark retry');
+    const state = { commentFails: true, transitionFails: false };
+    const fake = await startFake(req => {
+        if (req.url === '/api/issues/add_comment' && state.commentFails) return { status: 500, json: {} };
+        if (req.url === '/api/issues/do_transition' && state.transitionFails) return { status: 500, json: {} };
+        return { status: 200, json: { issue: {} } };
+    });
+    const repo = makeRepo(fake.url, {});
+    const env = { ...ISOLATED_ENV, [TOKEN_ENV]: TOKEN };
+    const args = ['mark', 'K1', '--comment', 'why', '--yes', '--repo', repo];
+    const urls = () => fake.requests.map(r => r.url);
+    const first = await runCli(args, env, os.tmpdir());
+    ok('comment 500: exit 1, transition not sent',
+        first.status === 1 && !urls().includes('/api/issues/do_transition'), { first, urls: urls() });
+    state.commentFails = false;
+    state.transitionFails = true;
+    const second = await runCli(args, env, os.tmpdir());
+    ok('comment ok, transition 500: exit 1', second.status === 1, second);
+    state.transitionFails = false;
+    const third = await runCli(args, env, os.tmpdir());
+    ok('retry with the same command succeeds and sets the transition',
+        third.status === 0 && urls().filter(u => u === '/api/issues/do_transition').length === 2, { third, urls: urls() });
     fake.close();
 }
 
@@ -431,6 +458,7 @@ async function testEnvTokenAndAccept() {
     await testRecordFp();
     await testMark();
     await testEnvTokenAndAccept();
+    await testMarkRetry();
     console.log(`\nResults: ${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
 })();

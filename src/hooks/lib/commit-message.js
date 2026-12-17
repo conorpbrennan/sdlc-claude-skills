@@ -103,7 +103,7 @@ function readMessageFile(file, seg, ctx) {
         return { text: fs.readFileSync(messagePath(file, ctx.cwd), 'utf-8') };
     } catch (e) {
         return { problem: 'The commit message file ' + file + ' could not be read (' + ((e && e.code) || 'error') +
-            '), so its Co-Authored-By trailer cannot be checked' };
+            '), so any refactor declaration or Co-Authored-By trailer in it cannot be checked' };
     }
 }
 

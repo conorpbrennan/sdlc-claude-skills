@@ -262,6 +262,12 @@ const knownRes = run(['known', knownA, knownB], SCRATCH, null);
 assert('known prints one line per finding across two reports, de-duplicated',
     [knownRes.status, knownRes.stdout.trim().split('\n')],
     [EXIT_OK, ['- F1 CONFIRMED IMPORTANT Slow loop (src/a.js:12)', '- F2 CONFIRMED IMPORTANT Bad name (src/b.js:3)', '- F2 CONFIRMED IMPORTANT New one (src/c.js:9)']]);
+const critBlock = '### F1 CONFIRMED CRITICAL Open hole\nSee src/z.js:1 here.\n### F2 PLAUSIBLE ADVISORY No evidence\nNothing.\n';
+const knownC = reportFile('known-c.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', critBlock + findingBlock(3, 'Slow loop', 'src/a.js:12') + 'BRANCH_GATE: FAIL'));
+const knownCRes = run(['known', knownC], SCRATCH, null);
+assert('known omits CONFIRMED CRITICAL and prints no (null)',
+    [knownCRes.status, knownCRes.stdout.trim().split('\n')],
+    [EXIT_OK, ['- F2 PLAUSIBLE ADVISORY No evidence', '- F3 CONFIRMED IMPORTANT Slow loop (src/a.js:12)']]);
 assert('known on a missing file exits 2', run(['known', path.join(SCRATCH, 'no-such.md')], SCRATCH, null).status, EXIT_USAGE);
 
 // Args: file - a path. Returns: string | null, the file's text or null when missing.

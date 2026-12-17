@@ -7,7 +7,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { parseChangedLines, filterFindings, readStagedLines } = require('./ruff-staged-lines.js');
 
 const FIXTURE = path.join(__dirname, 'make-history-fixture.js');
@@ -116,6 +116,27 @@ git(repo, 'config', 'diff.conv.textconv', conv);
 assert.strictEqual(keptWith('sp ace.py', 4), 1, 'textconv driver: finding kept');
 git(repo, 'config', '--unset', 'diff.conv.textconv');
 fs.unlinkSync(path.join(repo, '.gitattributes'));
+
+// The example hygiene commands must pass odd staged names to ruff intact.
+// A fake ruff records one argument per line; STAGED_PY is newline-joined, as the hook sets it.
+const example = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.claude', 'hygiene-repos.json.example'), 'utf8'));
+const exChecks = Object.values(example.repos)[0].checks;
+const binDir = path.join(tmp, 'bin');
+fs.mkdirSync(binDir);
+const argLog = path.join(tmp, 'ruff-args.log');
+fs.writeFileSync(path.join(binDir, 'ruff'), '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a" >> "$ARG_LOG"; done\nprintf "[]"\n', { mode: 0o755 });
+const ODD = ['sp ace.py', "it's.py"];
+for (const name of ['ruff-sonar-class', 'ruff-check', 'ruff-format']) {
+  fs.rmSync(argLog, { force: true });
+  const command = exChecks.find((c) => c.name === name).command.replace('/path/to/sdlc-claude-skills/tools', __dirname);
+  const res = spawnSync('bash', ['-c', 'set -euo pipefail; ' + command], {
+    cwd: repo, encoding: 'utf8',
+    env: { ...process.env, PATH: binDir + path.delimiter + process.env.PATH, STAGED_PY: ODD.join('\n'), ARG_LOG: argLog },
+  });
+  const seen = fs.existsSync(argLog) ? fs.readFileSync(argLog, 'utf8').split('\n') : [];
+  assert.ok(ODD.every((n) => seen.includes(n)), `${name}: odd names reach ruff intact (status ${res.status}, saw ${JSON.stringify(seen)}, ${res.stderr})`);
+  assert.strictEqual(res.status, 0, `${name}: exits 0 (${res.stderr})`);
+}
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('PASS: ruff-staged-lines keeps findings on staged lines for any file name');

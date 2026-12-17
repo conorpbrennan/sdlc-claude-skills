@@ -52,7 +52,7 @@ file. The reviewer criteria file is `<plugin>/agents/code-reviewer.md`.
      no files and is skipped.
    - `<known findings>`: in the first round it is "none". In a later round run
      `node <plugin>/src/hooks/branch-review-cli.js known <every report of the
-     last round>` and paste its output. Never fill it in the first round.
+     last round>` and paste its output. It leaves out CONFIRMED CRITICAL findings, so a reviewer re-reports any that are still open. Never fill it in the first round.
 3. Check. The reviewer wrote its report to `<report path>` and already ran
    `check-report` on it. You rerun it as the verdict. Run
    `node <plugin>/src/hooks/branch-review-cli.js check-report <report path>`. The

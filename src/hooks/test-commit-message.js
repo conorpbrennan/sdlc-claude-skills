@@ -45,6 +45,8 @@ const rows = [
     { name: 'dynamic -m', cmd: 'git commit -m "$(cat <<\'EOF\'\nx\nEOF\n)"', texts: ['$(cat <<\'EOF\'\nx\nEOF\n)'], dynamic: true },
     { name: 'only the second commit is dynamic', cmd: 'git commit -m a && git commit -m "$(date)"', texts: ['a', '$(date)'], dynamic: true },
     { name: '--trailer with = separator', cmd: 'git commit -m a --trailer "Refactor=x"', texts: ['a', 'Refactor: x'] },
+    { name: 'unreadable file: names the file and the refactor declaration', cmd: 'git commit -F nope.txt',
+        problem: 'The commit message file nope.txt could not be read (ENOENT), so any refactor declaration' },
     { name: 'stdin that is not one heredoc', cmd: 'cat m | git commit -F -', problem: 'The commit message on stdin can only be checked' },
 ];
 

@@ -31,7 +31,8 @@ const FILE_LINE = /[\w./\\-]+\.\w+:\d+/;
 const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S*/gi;
 const NONE_FOUND = /^\s*(?:[-*+]\s+)?none found, checked:(.*)$/i;
 const ITEM_SPLIT = /[,;]/;
-const NOT_READ_HEADING = /^##\s+Not read\s*$/i;
+const NOT_READ_HEADING = /^##\s+Not read\b/i;
+const NONE_BODY = /^none\.?$/i;
 const FINDING_FULL = /^###\s+(F\d+)\s+(CONFIRMED|PLAUSIBLE)\s+(CRITICAL|IMPORTANT|ADVISORY)\b\s*(.*)$/;
 const BULLET = /^\s*[-*+]\s+/;
 const NEAR_MISS = /\b[\w./-]+:\d+\b|\(\d+\)|\blines? \d+(?:-\d+)?\b/g;
@@ -89,6 +90,7 @@ function badSectionProblem(body, n) {
 function scanFindingsAndNotRead(lines) {
     const findings = [];
     const notRead = [];
+    let notReadProse = false;
     let mode = null;
     let bodyLines = [];
     const closeFinding = () => {
@@ -111,10 +113,12 @@ function scanFindingsAndNotRead(lines) {
             bodyLines.push(line);
         } else if (mode === MODE_NOT_READ && BULLET.test(line)) {
             notRead.push(line.replace(BULLET, '').trim().replace(/^`|`$/g, ''));
+        } else if (mode === MODE_NOT_READ && line.trim() && !NONE_BODY.test(line.trim()) && !TRAILER.test(line.trim())) {
+            notReadProse = true;
         }
     }
     closeFinding();
-    return { findings, notRead };
+    return { findings, notRead, notReadUnparsed: notReadProse && notRead.length === 0 };
 }
 
 // Args:
@@ -188,7 +192,8 @@ function parseReport(text) {
         problems.push(blocking + ' CONFIRMED CRITICAL finding(s) block the branch.');
     }
 
-    const { findings, notRead } = scanFindingsAndNotRead(lines);
+    const { findings, notRead, notReadUnparsed } = scanFindingsAndNotRead(lines);
+    if (notReadUnparsed) problems.push('the Not read section is neither None nor a bullet list of files');
     if (notRead.length > 0) {
         problems.push(notRead.length + (notRead.length === 1 ? ' changed file was' : ' changed files were') + ' not read: ' + notRead.slice(0, MAX_NOT_READ_LISTED).join(', '));
     }

@@ -34,6 +34,8 @@ const { RECIPE_TAG, readBranch, resolveBase, numstat, groupByLines, markerRecipe
 const CMD_PLAN = 'plan';
 const CMD_CHECK = 'check-report';
 const CMD_KNOWN = 'known';
+const STATUS_CONFIRMED = 'CONFIRMED';
+const SEVERITY_CRITICAL = 'CRITICAL';
 const CMD_ENABLE = 'enable';
 const CMD_DISABLE = 'disable';
 const CMD_STATUS = 'status';
@@ -183,7 +185,8 @@ function checkReport(positional) {
 // Args: positional - one or more report paths after `known`.
 // Returns: the exit code; prints one markdown line per finding,
 // `- F<n> <STATUS> <SEVERITY> <title> (<evidence>)`, de-duplicated on title and
-// evidence across the reports. Reads only. No path, or an unreadable one, exits 2.
+// evidence across the reports. CONFIRMED CRITICAL findings are never listed:
+// a reviewer must re-report them while they are open. Reads only. No path, or an unreadable one, exits 2.
 function known(positional) {
     if (positional.length === 0) {
         console.error(USAGE);
@@ -200,10 +203,11 @@ function known(positional) {
             return EXIT_USAGE;
         }
         for (const f of parseReport(text).findings) {
+            if (f.status === STATUS_CONFIRMED && f.severity === SEVERITY_CRITICAL) continue;
             const key = f.title + '\n' + f.evidence;
             if (seen.has(key)) continue;
             seen.add(key);
-            lines.push('- ' + f.id + ' ' + f.status + ' ' + f.severity + ' ' + f.title + ' (' + f.evidence + ')');
+            lines.push('- ' + f.id + ' ' + f.status + ' ' + f.severity + ' ' + f.title + (f.evidence === null ? '' : ' (' + f.evidence + ')'));
         }
     }
     if (lines.length > 0) console.log(lines.join('\n'));

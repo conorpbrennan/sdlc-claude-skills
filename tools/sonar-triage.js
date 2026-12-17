@@ -14,6 +14,9 @@
 // the `sonar.tokenEnv` config key (default SONAR_TOKEN), else from the one line
 // NAME=value of <repo>/.env when that file is not tracked by git. It is sent only in the
 // Authorization header. It is never printed, logged or put in a URL.
+// `mark --comment` posts the comment, then the transition, so a failed step is retried with the
+// same command. If the comment lands and the transition fails, the retry posts the comment again:
+// a duplicate comment is accepted.
 'use strict';
 
 const fs = require('fs');
@@ -298,8 +301,9 @@ async function cmdMark(argv) {
     }
     const settings = loadSettings(flags[FLAG_REPO] || process.cwd(), false);
     const body = new URLSearchParams({ issue: positional[0], transition }).toString();
-    await request(settings, 'POST', PATH_TRANSITION, body);
+    // Comment first: once the transition lands, Sonar rejects a second one, so a failed comment could never be retried.
     if (comment) await request(settings, 'POST', PATH_COMMENT, new URLSearchParams({ issue: positional[0], text: comment }).toString());
+    await request(settings, 'POST', PATH_TRANSITION, body);
     return { ok: true, issue: positional[0], transition, commented: Boolean(comment) };
 }
 

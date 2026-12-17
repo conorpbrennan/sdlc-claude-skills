@@ -9,6 +9,7 @@ Your report file: <report path>.
 If this slot says "none", nothing is known yet. Otherwise each line is a
 finding from an earlier pass. These are known.
 Do not report them again unless the fix is wrong.
+Open CONFIRMED CRITICAL findings are never listed here; report one again if it is still present.
 Spend your budget on what they do not cover.
 
 ## Goal

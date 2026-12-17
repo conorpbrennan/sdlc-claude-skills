@@ -107,6 +107,14 @@ const findingsRows = [
         r => r.problems.some(p => /1 changed file was not read/.test(p))],
     ['empty Not read leaves the verdict', build({ extra: '## Not read\n' }),
         r => r.verdict === 'PASS' && r.notRead.length === 0],
+    ['Not read heading with a suffix still lists bullets', build({ extra: '## Not read (none)\n- src/x.js' }),
+        r => r.verdict === 'FAIL' && r.notRead.length === 1 && r.notRead[0] === 'src/x.js'],
+    ['Not read heading is case-insensitive with any suffix', build({ extra: '## NOT READ: files\n- src/x.js' }),
+        r => r.verdict === 'FAIL' && r.notRead.length === 1],
+    ['Not read None leaves the verdict', build({ extra: '## Not read\nNone.' }),
+        r => r.verdict === 'PASS' && r.notRead.length === 0],
+    ['Not read prose without bullets fails closed', build({ extra: '## Not read\nI could not open some files.' }),
+        r => r.verdict === 'FAIL' && r.problems.some(p => /Not read/.test(p))],
 ];
 for (const [name, report, ok] of findingsRows) {
     const got = parseReport(report);

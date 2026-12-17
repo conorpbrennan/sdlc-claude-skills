@@ -14,15 +14,15 @@
       "checks": [
         {
           "name": "ruff-sonar-class",
-          "command": "if [ -n \"$STAGED_PY\" ]; then { echo \"$STAGED_PY\" | xargs ruff check --no-fix --config 'lint.mccabe.max-complexity = 15' --select SIM117,C420,C901,PLR0911,PLR0912,PLR0915,PT018,PT011 --force-exclude --output-format json -- || true; } | node /path/to/sdlc-claude-skills/tools/ruff-staged-lines.js; fi"
+          "command": "if [ -n \"$STAGED_PY\" ]; then { printf \"%s\\n\" \"$STAGED_PY\" | tr \"\\n\" \"\\0\" | xargs -0 ruff check --no-fix --config 'lint.mccabe.max-complexity = 15' --select SIM117,C420,C901,PLR0911,PLR0912,PLR0915,PT018,PT011 --force-exclude --output-format json -- || true; } | node /path/to/sdlc-claude-skills/tools/ruff-staged-lines.js; fi"
         },
         {
           "name": "ruff-check",
-          "command": "if [ -n \"$STAGED_PY\" ]; then echo \"$STAGED_PY\" | xargs ruff check --fix --force-exclude --; fi"
+          "command": "if [ -n \"$STAGED_PY\" ]; then printf \"%s\\n\" \"$STAGED_PY\" | tr \"\\n\" \"\\0\" | xargs -0 ruff check --fix --force-exclude --; fi"
         },
         {
           "name": "ruff-format",
-          "command": "if [ -n \"$STAGED_PY\" ]; then echo \"$STAGED_PY\" | xargs ruff format --force-exclude --; fi"
+          "command": "if [ -n \"$STAGED_PY\" ]; then printf \"%s\\n\" \"$STAGED_PY\" | tr \"\\n\" \"\\0\" | xargs -0 ruff format --force-exclude --; fi"
         },
         {
           "name": "pytest-cov",
