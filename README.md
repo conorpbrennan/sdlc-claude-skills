@@ -742,6 +742,7 @@ Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. Repo file
 | `standalone` | no | `cache-ttl` | `touch ~/.claude/sdlc-cache-ttl.disabled`. The hook then only warns. |
 | `standalone` | no | `marketplace-autoupdate` | `touch ~/.claude/sdlc-autoupdate.disabled`, or set `"autoUpdate": false` on the marketplace entry. See [Auto-update](#auto-update). |
 | `standalone` | no | `session-instructions` | None. |
+| `standalone` | no | `code-shape-guidance` | `/sdlc:steps off code-shape-guidance`. It is opt-in: the session-start hook adds a five-line complexity note only in repos listed in `~/.claude/hygiene-repos.json`. |
 | Status line | n/a | the installed `statusLine` key | `/sdlc:statusline remove`, or edit `statusLine` out of `settings.json`. Not a `steps` block entry. |
 | Everything | n/a | the whole plugin | `/plugin disable sdlc@sdlc-claude-skills`. This switches off every hook, skill and command. |
 

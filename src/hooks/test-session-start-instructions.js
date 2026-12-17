@@ -730,6 +730,52 @@ console.log('\nSTEP_CASES: the four standalone steps (session-instructions, main
     }
 }
 
+// S11c: the code-shape block, printed when the step is on and the session repo
+// is in hygiene-repos.json.
+console.log('\nCODE_SHAPE: the opt-in code-shape block:');
+{
+    const SHAPE_HEAD = 'Code shape:';
+    const SHAPE_ID = 'code-shape-guidance';
+    const SIX = ['one call inside `pytest.raises`', 'always `match=`', 'one condition per `assert`',
+        '`tmp_path` in function-scoped tests', 'fixtures passed as parameters', '`pytest_plugins` only in `conftest.py`'];
+
+    // Runs the hook in a fresh git repo. Args: optedIn (bool), stepOn (bool).
+    // Returns: the additionalContext.
+    function shapeContext(optedIn, stepOn) {
+        const home = scratchHome();
+        const review = { mainModel: 'off' };
+        if (!stepOn) review.steps = { standalone: { [SHAPE_ID]: false } };
+        fs.writeFileSync(path.join(home, '.claude', 'sdlc-review.json'), JSON.stringify(review));
+        const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssi-shape-')));
+        spawnSync('git', ['init', '-q'], { cwd: repo });
+        const reposFile = path.join(home, 'hygiene-repos.json');
+        fs.writeFileSync(reposFile, JSON.stringify({ repos: optedIn ? { [repo]: {} } : {} }));
+        const r = run(HOOK, home, { HYGIENE_REPOS_CONFIG: reposFile }, repo);
+        fs.rmSync(home, { recursive: true, force: true });
+        fs.rmSync(repo, { recursive: true, force: true });
+        return context(r);
+    }
+
+    // Returns: the block's lines, from SHAPE_HEAD to the next separator.
+    function shapeBlock(ctx) {
+        const at = ctx.indexOf(SHAPE_HEAD);
+        if (at < 0) return [];
+        return ctx.slice(at).split('\n\n---\n\n')[0].replace(/\n+$/, '').split('\n');
+    }
+
+    const on = shapeContext(true, true);
+    const off = shapeContext(true, false);
+    const notOpted = shapeContext(false, true);
+    assert('code shape block present when the step is on and the repo is opted in',
+        on.includes(SHAPE_HEAD) && on.includes('15') && /12 or more/.test(on), true);
+    assert('code shape block absent when the step is off', off.includes(SHAPE_HEAD), false);
+    assert('code shape block absent for a repo not in hygiene-repos.json', notOpted.includes(SHAPE_HEAD), false);
+    const lines = shapeBlock(on);
+    assert('code shape block is 5 lines or fewer', lines.length > 0 && lines.length <= 5, true);
+    assert('S11c block does not carry the six test-writing lines', SIX.some((l) => lines.join('\n').includes(l)), false);
+    assert('existing session-start output is byte-identical with the new step off', off === notOpted && off.length > 0, true);
+}
+
 fs.rmSync(CLEAN_HOME, { recursive: true, force: true });
 fs.rmSync(SUITE_SCRATCH, { recursive: true, force: true });
 

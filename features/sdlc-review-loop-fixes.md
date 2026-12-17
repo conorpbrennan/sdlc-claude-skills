@@ -44,6 +44,7 @@
 - src/hooks/pre-commit-hygiene.js
 - src/hooks/pre-commit-review.js
 - src/hooks/pre-pr-branch-review.js
+- src/hooks/session-start-instructions.js
 - src/hooks/test-branch-report.js
 - src/hooks/test-branch-review-cli.js
 - src/hooks/test-branch-review.js
@@ -54,6 +55,7 @@
 - src/hooks/test-pre-commit-review.js
 - src/hooks/test-pre-pr-branch-review.js
 - src/hooks/test-review-config.js
+- src/hooks/test-session-start-instructions.js
 - src/hooks/test-steps.js
 - src/hooks/test-tdd-mandate.js
 - src/hooks/test-verify-preflight.js
@@ -67,6 +69,12 @@
 - tools/test-sonar-triage.js
 
 ## History
+
+- 2026-12-17 `d33abe1` — sdlc-review-loop-fixes S11b: implementer and reviewer prompts carry the complexity and test-writing rules
+  - .claude-plugin/plugin.json
+  - README.md
+  - skills/plan-spec/reference.md
+  - src/hooks/test-complexity.js
 
 - 2026-12-17 `e5cee76` — sdlc-review-loop-fixes S11a2: a PostToolUse hook reports over-limit functions on the lines an edit touched
   - .claude-plugin/plugin.json

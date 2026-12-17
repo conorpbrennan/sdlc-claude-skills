@@ -99,7 +99,7 @@ for (const c of CASES) {
 {
     const all = [].concat(...Object.values(steps.AREAS).map(a => a.steps));
     assert('areasShape: each id in exactly one area', new Set(all).size, all.length);
-    assert('areasShape: 26 steps', all.length, 26);
+    assert('areasShape: 27 steps', all.length, 27);
     assert('areasShape: guards', Object.keys(steps.AREAS).filter(k => steps.AREAS[k].guard).sort(), ['commit-conventions', 'review', 'tdd']);
     assert('areasShape: frozen', Object.isFrozen(steps.AREAS), true);
     scratch(null, null, []);
@@ -146,6 +146,8 @@ for (const c of CASES) {
     const c = scratch(null, null, []);
     const st = steps.stepState('post-edit-complexity', { cwd: c.dir });
     assert('post-edit-complexity resolves in area standalone, on by default', [st.area, st.on, st.source], ['standalone', true, 'default']);
+    const cs = steps.stepState('code-shape-guidance', { cwd: c.dir });
+    assert('code-shape-guidance resolves in area standalone, on by default', [cs.area, cs.on, cs.source], ['standalone', true, 'default']);
 }
 
 fs.rmSync(sb, { recursive: true, force: true });
