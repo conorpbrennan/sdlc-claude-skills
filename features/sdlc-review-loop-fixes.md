@@ -3,7 +3,7 @@
 **Requirement**: Fix the sdlc review loop per tmp/PLAN-sdlc-review-loop-fixes-2026-12-16.md: branch-review reports and splits that finish inside the turn budget, declared-refactor TDD trailer, Sonar tool and skill gaps, and a write-time complexity check.
 
 **Started**: 2026-12-16
-**Last updated**: 2026-12-16
+**Last updated**: 2026-12-17
 **Branch**: sdlc-review-loop-fixes
 
 ## Acceptance
@@ -30,6 +30,8 @@
 - src/hooks/lib/branch-report.js
 - src/hooks/lib/branch-review.js
 - src/hooks/lib/commit-message.js
+- src/hooks/lib/complexity-ast.py
+- src/hooks/lib/complexity.js
 - src/hooks/lib/git-read.js
 - src/hooks/lib/lock-drift.js
 - src/hooks/lib/review-config.js
@@ -42,6 +44,7 @@
 - src/hooks/test-branch-review-cli.js
 - src/hooks/test-branch-review.js
 - src/hooks/test-commit-message.js
+- src/hooks/test-complexity.js
 - src/hooks/test-lock-drift.js
 - src/hooks/test-pre-commit-hygiene.sh
 - src/hooks/test-pre-commit-review.js
@@ -59,6 +62,11 @@
 - tools/test-sonar-triage.js
 
 ## History
+
+- 2026-12-16 `813c65c` — sdlc-review-loop-fixes S10: the verify preflight flags S3, probe and cluster steps as needing live access
+  - .claude-plugin/plugin.json
+  - src/hooks/lib/verify-preflight.js
+  - src/hooks/test-verify-preflight.js
 
 - 2026-12-16 `d4ae7ed` — sdlc-review-loop-fixes S9: the Sonar reader gives three verdicts with evidence, in batches of 15
   - .claude-plugin/plugin.json
