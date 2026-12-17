@@ -25,6 +25,7 @@
 - skills/branch-review-run/SKILL.md
 - skills/branch-review-run/reviewer-prompt.md
 - skills/code-review-pre-commit/SKILL.md
+- skills/plan-spec/reference.md
 - skills/sonar-triage/SKILL.md
 - src/hooks/branch-review-cli.js
 - src/hooks/enforce-co-author.js
@@ -66,6 +67,15 @@
 - tools/test-sonar-triage.js
 
 ## History
+
+- 2026-12-17 `e5cee76` — sdlc-review-loop-fixes S11a2: a PostToolUse hook reports over-limit functions on the lines an edit touched
+  - .claude-plugin/plugin.json
+  - hooks/hooks.json
+  - src/hooks/lib/steps.js
+  - src/hooks/post-edit-complexity.js
+  - src/hooks/test-complexity.js
+  - src/hooks/test-steps.js
+  - src/test-plugin-layout.js
 
 - 2026-12-17 `6618f1a` — sdlc-review-loop-fixes S11a1: a cognitive-complexity scorer and an S5778 check (library only)
   - .claude-plugin/plugin.json

@@ -1313,6 +1313,18 @@ Rules for you specifically:
 - Run the whole GATE yourself and quote each condition's command and result.
 - Tests follow `agents/code-reviewer.md` 2.2-2.7; at most eight functions;
   a case is a row.
+- Test-writing rules (Sonar S5778, S9073, S9002, S8993, S8999):
+  one call inside `pytest.raises`, arguments set up first; always `match=`;
+  one condition per `assert`; `tmp_path` in function-scoped tests (not
+  `tmp_path_factory`); fixtures passed as parameters (not
+  `request.getfixturevalue`); `pytest_plugins` only in `conftest.py`.
+- Every function stays under 15 complexity. Split by named intent, not by
+  line count.
+- Near-limit rule: when the step touches a function already scoring 12 or
+  more, the step brief requires two commits before the change. First a
+  test-only commit that pins the function's behaviour. Then a helper
+  extraction with no behaviour change. Then the step's change. Shape:
+  `4cb577f` (pin) and `01e5329` (clean-up).
 - A choice inside the step's stated scope: take the conservative option,
   record it in your report, continue (§18.5). A choice that changes what the step delivers, its file set, its
   signatures or its gate: stop before committing and propose the amendment
@@ -1381,6 +1393,13 @@ That list is in addition to the FAIL rule in your own agent definition and
 does not override it: any CRITICAL finding still forces FAIL whether or not
 it appears above. The closed list exists to stop a reviewer inventing
 step-specific criteria, never to license passing a critical defect.
+
+TEST-WRITING RULES, check each in any test the diff adds (Sonar S5778,
+S9073, S9002, S8993, S8999): one call inside `pytest.raises`, arguments set
+up first; always `match=`; one condition per `assert`; `tmp_path` in
+function-scoped tests (not `tmp_path_factory`); fixtures passed as
+parameters (not `request.getfixturevalue`); `pytest_plugins` only in
+`conftest.py`.
 
 THE CLAIMED RED: <the report's RED FIRST field>. Confirm it from the test
 body or by mutation on one test; do not take it on the report's word

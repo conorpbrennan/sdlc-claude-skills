@@ -283,11 +283,43 @@ in order, cheapest rejection first.
 | `pending-review-gate.js` | PreToolUse | Dormant — nothing writes its marker today |
 | `enforce-co-author.js` | PreToolUse | Attribution trailer |
 | `pre-commit-hygiene.js` | PreToolUse | ruff + targeted pytest in opted-in repos |
+| `post-edit-complexity.js` | PostToolUse (`Edit`, `Write`) | Reports over-limit functions on the lines an edit touched, in opted-in repos. Feedback only. See [post-edit-complexity](#post-edit-complexity) |
 | `pre-pr-verify.js` | PreToolUse | On `gh pr create` in a repo listed in `verify-repos.json`: a notice (advisory, the default) or a block (enforce) when the verification is missing or stale |
 | `pre-pr-branch-review.js` | PreToolUse | On `gh pr create` in a repo listed in `branch-review-repos.json`: a notice (advisory, the default) or a block (enforce) when the branch review is missing, stale, empty or unreadable, or the base is unresolved (`no-base`) or HEAD is detached (`detached`) |
 | `post-commit-notify.js`, `claude-attribution-note.js`, `post-commit-feature.js` | PostToolUse | Notification, attribution note, sha-stamped feature history |
 
 `stop-review-trigger.js`, `post-commit-review.js` and `protect-user-dir.js` are not wired. They live in `src/unwired/` with their tests, so `src/hooks/` holds only wired hooks (a layout test checks it).
+
+### `post-edit-complexity`
+
+PostToolUse on `Edit|Write`. After a `.py` file is saved in a repo listed in `~/.claude/hygiene-repos.json`, it prints a note to the model for each function on the touched lines whose cognitive complexity is over the limit: `<name>: complexity <score>, limit <n>`. The limit is the repo's `maxComplexity` key, default 15. `Write` touches the whole file. `Edit` touches the lines where `new_string` sits in the saved file. Functions off those lines are not reported. Step id `post-edit-complexity` (area `standalone`; see [Turning steps off](#turning-steps-off)). It is feedback only: it never blocks and always exits 0.
+
+Why not C901 alone. On PR 47, McCabe and the Sonar cognitive score disagreed on four functions that Sonar flagged under S3776:
+
+| McCabe | Sonar cognitive |
+|---|---|
+| 17 | 31 |
+| 12 | 22 |
+| 8 | 16 |
+| 9 | 16 |
+
+C901 at 15 catches 1 of the 4. The hook scores with its own scorer (`src/hooks/lib/complexity-ast.py`) and uses C901 only when that scorer fails.
+
+The same hook reports the S5778 hit on touched lines: in a file named `test_*.py` or `*_test.py`, a `with pytest.raises(...)` whose body holds more than one call. The counting rules are in the helper's docstring; edit them there:
+- A chained call counts each call in the chain.
+- A call with a nested call as an argument counts both.
+- One call with arguments prepared beforehand is not reported.
+- Only `pytest.raises(...)` and bare `raises(...)` open the check.
+- Files that are not test files are not checked.
+
+With `ruff` on PATH it also runs `ruff check --select PT018,PT011` and reports hits on touched lines. The hook never calls `uvx` (it can fetch from the network). Without `ruff` it prints one `ruff not found` line per session and goes on: the scorer and S5778 still run, the PT018, PT011 and C901 parts are skipped.
+
+The commit-time check is scoped to changed lines and is owned by the S4 hygiene change, not by this hook.
+
+Known gaps:
+- A `new_string` that also occurs earlier in the file maps to the first match, so the touched lines can be wrong.
+- Lone-CR line endings are not handled.
+- The `additionalContext` output shape is not confirmed against the Claude Code docs.
 
 ### What counts as code
 

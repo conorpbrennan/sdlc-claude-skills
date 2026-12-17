@@ -415,6 +415,38 @@ function hookGarbage() {
     return [empty, junk, nonPy].every((r) => r.status === 0 && r.out === '');
 }
 
+const REFERENCE = fs.readFileSync(path.join(__dirname, '..', '..', 'skills', 'plan-spec', 'reference.md'), 'utf8')
+    .replace(/\s+/g, ' ');
+
+// Slices the collapsed reference between two headings.
+function refSection(from, to) {
+    const a = REFERENCE.indexOf(from);
+    const b = REFERENCE.indexOf(to, a);
+    return a < 0 || b < 0 ? '' : REFERENCE.slice(a, b);
+}
+
+const SIX_TEST_LINES = [
+    'one call inside `pytest.raises`',
+    'always `match=`',
+    'one condition per `assert`',
+    '`tmp_path` in function-scoped tests',
+    'fixtures passed as parameters',
+    '`pytest_plugins` only in `conftest.py`',
+];
+
+function promptRules() {
+    const impl = refSection('### 21.1 The implementer', '### 21.2 The reviewer');
+    return impl.includes('Every function stays under 15 complexity. Split by named intent, not by line count.') &&
+        impl.includes('`4cb577f`') && impl.includes('`01e5329`') && /12 or more/.test(impl) &&
+        /test-only commit/.test(impl);
+}
+
+function sixLines() {
+    const impl = refSection('### 21.1 The implementer', '### 21.2 The reviewer');
+    const rev = refSection('### 21.2 The reviewer', '### 21.3 The fix');
+    return SIX_TEST_LINES.every((l) => impl.includes(l) && rev.includes(l));
+}
+
 const checks = [
     ['scorer gives 22 for the nested-loop fixture',
         () => scoreOf(complexity.scoreFile(write('loops.py', NESTED_LOOPS)), 'f') === 22],
@@ -447,6 +479,8 @@ const checks = [
     ['hook is silent when the step is off', hookStepOff],
     ['ruff not found line prints once per session', hookRuffOnce],
     ['hook exits 0 on empty and on garbage stdin', hookGarbage],
+    ['implementer prompt carries the 15 rule and the pin-then-extract rule', promptRules],
+    ['implementer prompt and code-reviewer test brief carry the six test-writing lines', sixLines],
 ];
 
 let failed = 0;
