@@ -49,12 +49,13 @@ const AREAS = Object.freeze({
     'branch-review': Object.freeze({ guard: false, steps: Object.freeze(['pre-pr-branch-review']) }),
     'commit-conventions': Object.freeze({ guard: true, steps: Object.freeze(['enforce-co-author', 'claude-attribution-note', 'post-commit-notify']) }),
     'conduct': Object.freeze({ guard: false, steps: Object.freeze(['rule-stop-hook', 'rule-reminder']) }),
-    'standalone': Object.freeze({ guard: false, steps: Object.freeze(['main-model', 'cache-ttl', 'session-instructions', 'marketplace-autoupdate']) }),
+    'standalone': Object.freeze({ guard: false, steps: Object.freeze(['main-model', 'cache-ttl', 'session-instructions', 'marketplace-autoupdate', 'post-edit-complexity']) }),
 });
 
 // Opt-in steps: their own hook reads this file; the resolver does not.
 const OPT_IN_DETAIL = Object.freeze({
     'pre-commit-hygiene': 'runs only in repos listed in ~/.claude/hygiene-repos.json',
+    'post-edit-complexity': 'runs only in repos listed in ~/.claude/hygiene-repos.json',
     'pre-pr-verify': 'runs only in repos listed in ~/.claude/verify-repos.json',
     'pre-pr-branch-review': 'runs only in repos listed in ~/.claude/branch-review-repos.json',
 });

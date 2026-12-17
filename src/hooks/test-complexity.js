@@ -6,7 +6,7 @@ require('./lib/isolate-git-env.js').isolateGitEnv();
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const complexity = require('./lib/complexity.js');
 
 const RUFF_TIMEOUT_MS = 60000;
@@ -220,6 +220,201 @@ function invalidCheck() {
     return r && r.error === 'syntax' && missing === null;
 }
 
+// ---- post-edit-complexity hook (child process, stdin JSON) ----
+const HOOK = path.join(__dirname, 'post-edit-complexity.js');
+const RUFF_NOT_FOUND = 'ruff not found';
+const PT_SRC = [
+    'import pytest',
+    '',
+    'def test_a(x, y):',
+    '    assert x and y',
+    '',
+    'def test_b():',
+    '    with pytest.raises(ValueError):',
+    '        pass',
+    ''].join('\n');
+const PT_JSON = JSON.stringify([
+    { code: 'PT018', message: 'Assertion should be broken down', location: { row: 4, column: 5 } },
+    { code: 'PT011', message: 'pytest.raises(ValueError) is too broad', location: { row: 7, column: 10 } },
+]);
+const C901_JSON = JSON.stringify([
+    { code: 'C901', message: '`f` is too complex (22 > 15)', location: { row: 1, column: 5 } },
+]);
+
+// Returns the first PATH hit for an executable name, or null.
+function findOnPath(name) {
+    for (const d of (process.env.PATH || '').split(path.delimiter)) {
+        const p = path.join(d, name);
+        try { fs.accessSync(p, fs.constants.X_OK); return p; } catch (e) { /* next */ }
+    }
+    return null;
+}
+
+// Builds a scratch world: a git repo listed in a hygiene config, a bin dir
+// holding python3 (and a stub ruff when asked), and isolated config env.
+function hookWorld(opts) {
+    const o = Object.assign({ listed: true, ruff: false, ruffOut: '[]', stepOff: false, limit: undefined }, opts);
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'hw-')));
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(repo);
+    execFileSync('git', ['init', '-q', repo]);
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    for (const tool of ['python3', 'git']) fs.symlinkSync(findOnPath(tool), path.join(bin, tool));
+    const argsFile = path.join(root, 'ruff-args.txt');
+    if (o.ruff) {
+        const out = path.join(root, 'ruff-out.json');
+        fs.writeFileSync(out, o.ruffOut);
+        fs.writeFileSync(path.join(bin, 'ruff'), `#!/bin/sh\necho "$@" >> "${argsFile}"\n${findOnPath('cat')} "${out}"\n`, { mode: 0o755 });
+    }
+    const entry = o.limit === undefined ? {} : { maxComplexity: o.limit };
+    const repos = o.listed ? { [repo]: entry } : {};
+    const cfg = path.join(root, 'hygiene.json');
+    fs.writeFileSync(cfg, JSON.stringify({ repos }));
+    const userCfg = path.join(root, 'sdlc-review.json');
+    const stepsBlock = o.stepOff ? { standalone: { 'post-edit-complexity': false } } : {};
+    fs.writeFileSync(userCfg, JSON.stringify({ steps: stepsBlock }));
+    const tmp = path.join(root, 'tmp');
+    fs.mkdirSync(tmp);
+    const env = {
+        PATH: bin, HOME: root, TMPDIR: tmp, HYGIENE_REPOS_CONFIG: cfg, SDLC_REVIEW_CONFIG_USER: userCfg,
+        CLAUDE_CONFIG_DIR: path.join(root, 'claude'),
+    };
+    return { root, repo, env, argsFile };
+}
+
+// Runs the hook once. Returns { status, out }.
+function runHook(world, event, rawStdin) {
+    const r = spawnSync(process.execPath, [HOOK], {
+        input: rawStdin !== undefined ? rawStdin : JSON.stringify(event), encoding: 'utf8', env: world.env, cwd: world.repo,
+    });
+    return { status: r.status, out: r.stdout || '' };
+}
+
+// Returns the additionalContext the hook printed, '' when it printed nothing.
+function ctxOf(r) {
+    if (!r.out) return '';
+    const o = JSON.parse(r.out);
+    if (o.hookSpecificOutput.hookEventName !== 'PostToolUse') return null;
+    return o.hookSpecificOutput.additionalContext;
+}
+
+function writeEvent(world, name, text, extra) {
+    const file = path.join(world.repo, name);
+    fs.writeFileSync(file, text);
+    return Object.assign({ tool_name: 'Write', tool_input: { file_path: file, content: text }, cwd: world.repo, session_id: 's1' }, extra);
+}
+
+function hookFeedback22() {
+    const w = hookWorld({ ruff: true });
+    const c = ctxOf(runHook(w, writeEvent(w, 'a.py', NESTED_LOOPS)));
+    return c.includes('f: complexity 22, limit 15');
+}
+
+function hookSilent10() {
+    const w = hookWorld({ ruff: true });
+    const r = runHook(w, writeEvent(w, 'a.py', FLAT));
+    return r.status === 0 && r.out === '';
+}
+
+const OLD_AND_NEW = NESTED_LOOPS + '\ndef small():\n    return 1\n';
+
+function hookUntouchedOld() {
+    const w = hookWorld({ ruff: true });
+    const ev = writeEvent(w, 'a.py', OLD_AND_NEW);
+    ev.tool_name = 'Edit';
+    ev.tool_input = { file_path: ev.tool_input.file_path, old_string: 'return 2', new_string: 'def small():\n    return 1' };
+    const r = runHook(w, ev);
+    return r.status === 0 && r.out === '';
+}
+
+function hookEditTouches() {
+    const w = hookWorld({ ruff: true });
+    const ev = writeEvent(w, 'a.py', OLD_AND_NEW);
+    ev.tool_name = 'Edit';
+    ev.tool_input = { file_path: ev.tool_input.file_path, old_string: 'x -= 2', new_string: '                            x -= 1' };
+    const c = ctxOf(runHook(w, ev));
+    return c.includes('f: complexity 22, limit 15') && !c.includes('small');
+}
+
+const EDGE_CASES = {
+    trailingLf: { text: 'X = 1\n' + NESTED_LOOPS, piece: 'X = 1\n' },
+    trailingCrlf: { text: 'X = 1\r\n' + NESTED_LOOPS, piece: 'X = 1\r\n' },
+    onlyNewlines: { text: 'X = 1\n\n\n' + NESTED_LOOPS, piece: '\n\n' },
+    leadingLf: { text: NESTED_LOOPS.trimEnd() + '\nY = 2\n', piece: '\nY = 2' },
+};
+
+// Args:
+//   name: key of EDGE_CASES.
+// Returns:
+//   true when an Edit with that new_string leaves the hook silent.
+function edgeSilent(name) {
+    const c = EDGE_CASES[name];
+    const w = hookWorld({ ruff: true });
+    const ev = writeEvent(w, 'a.py', c.text);
+    ev.tool_name = 'Edit';
+    ev.tool_input = { file_path: ev.tool_input.file_path, old_string: 'zz', new_string: c.piece };
+    const r = runHook(w, ev);
+    return r.status === 0 && r.out === '';
+}
+
+function hookInvalidPython() {
+    const w = hookWorld({ ruff: true });
+    const r = runHook(w, writeEvent(w, 'a.py', 'def f(:\n'));
+    return r.status === 0 && r.out === '';
+}
+
+function hookFallbackC901() {
+    const w = hookWorld({ ruff: true, ruffOut: C901_JSON });
+    // A directory named d.py: the helper cannot read it, so scoreFile returns null.
+    const d = path.join(w.repo, 'd.py');
+    fs.mkdirSync(d);
+    const ev = { tool_name: 'Write', tool_input: { file_path: d, content: '' }, cwd: w.repo, session_id: 's1' };
+    const c = ctxOf(runHook(w, ev));
+    const args = fs.readFileSync(w.argsFile, 'utf8');
+    return c.includes('C901') && c.includes('22 > 15') && args.includes('C901') && args.includes('lint.mccabe.max-complexity=15');
+}
+
+function hookPtTouchedOnly() {
+    const w = hookWorld({ ruff: true, ruffOut: PT_JSON });
+    const all = ctxOf(runHook(w, writeEvent(w, 'test_a.py', PT_SRC)));
+    const ev = writeEvent(w, 'test_b.py', PT_SRC);
+    ev.tool_name = 'Edit';
+    ev.tool_input = { file_path: ev.tool_input.file_path, old_string: 'pass', new_string: '    with pytest.raises(ValueError):' };
+    const one = ctxOf(runHook(w, ev));
+    const args = fs.readFileSync(w.argsFile, 'utf8');
+    return all.includes('PT018') && all.includes('PT011') && one.includes('PT011') && !one.includes('PT018')
+        && args.includes('PT018,PT011') && args.includes('--no-fix') && args.includes('json');
+}
+
+function hookUnlisted() {
+    const w = hookWorld({ ruff: true, listed: false });
+    const r = runHook(w, writeEvent(w, 'a.py', NESTED_LOOPS));
+    return r.status === 0 && r.out === '';
+}
+
+function hookStepOff() {
+    const w = hookWorld({ ruff: true, stepOff: true });
+    const r = runHook(w, writeEvent(w, 'a.py', NESTED_LOOPS));
+    return r.status === 0 && r.out === '';
+}
+
+function hookRuffOnce() {
+    const w = hookWorld({ ruff: false });
+    const first = ctxOf(runHook(w, writeEvent(w, 'a.py', FLAT)));
+    const second = runHook(w, writeEvent(w, 'a.py', FLAT));
+    const otherSession = ctxOf(runHook(w, writeEvent(w, 'a.py', FLAT, { session_id: 's2' })));
+    return first.includes(RUFF_NOT_FOUND) && second.out === '' && otherSession.includes(RUFF_NOT_FOUND);
+}
+
+function hookGarbage() {
+    const w = hookWorld({ ruff: true });
+    const empty = runHook(w, null, '');
+    const junk = runHook(w, null, '{not json');
+    const nonPy = runHook(w, writeEvent(w, 'a.txt', NESTED_LOOPS));
+    return [empty, junk, nonPy].every((r) => r.status === 0 && r.out === '');
+}
+
 const checks = [
     ['scorer gives 22 for the nested-loop fixture',
         () => scoreOf(complexity.scoreFile(write('loops.py', NESTED_LOOPS)), 'f') === 22],
@@ -237,6 +432,21 @@ const checks = [
     ['invalid Python returns an error object, not a throw', invalidCheck],
     ['S5778 check reports two calls inside pytest.raises', s5778Check],
     ['isHygieneRepo true for a listed repo, false for an unlisted one, false for a bad file', hygieneCheck],
+    ['hook returns feedback for a 22-score function', hookFeedback22],
+    ['hook is silent for a 10-score function', hookSilent10],
+    ['hook is silent for an untouched old over-limit function', hookUntouchedOld],
+    ['Edit that touches the over-limit function reports it', hookEditTouches],
+    ['Edit with a trailing newline does not report the next function', () => edgeSilent('trailingLf')],
+    ['Edit with a CRLF trailing newline does not report the next function', () => edgeSilent('trailingCrlf')],
+    ['Edit that is only newlines is silent', () => edgeSilent('onlyNewlines')],
+    ['Edit that starts with a newline does not report the function above', () => edgeSilent('leadingLf')],
+    ['hook fails open when the file is not valid Python', hookInvalidPython],
+    ['hook falls back to C901 when the scorer is missing', hookFallbackC901],
+    ['hook reports PT018 and PT011 on touched lines only', hookPtTouchedOnly],
+    ['hook is silent for a repo not in hygiene-repos.json', hookUnlisted],
+    ['hook is silent when the step is off', hookStepOff],
+    ['ruff not found line prints once per session', hookRuffOnce],
+    ['hook exits 0 on empty and on garbage stdin', hookGarbage],
 ];
 
 let failed = 0;

@@ -20,6 +20,7 @@
 - .claude/tdd-mandate.json.example
 - README.md
 - agents/sonar-reader.md
+- hooks/hooks.json
 - instructions/tdd-mandate-snippet.md
 - skills/branch-review-run/SKILL.md
 - skills/branch-review-run/reviewer-prompt.md
@@ -35,8 +36,10 @@
 - src/hooks/lib/git-read.js
 - src/hooks/lib/lock-drift.js
 - src/hooks/lib/review-config.js
+- src/hooks/lib/steps.js
 - src/hooks/lib/tdd-order.js
 - src/hooks/lib/verify-preflight.js
+- src/hooks/post-edit-complexity.js
 - src/hooks/pre-commit-hygiene.js
 - src/hooks/pre-commit-review.js
 - src/hooks/pre-pr-branch-review.js
@@ -50,6 +53,7 @@
 - src/hooks/test-pre-commit-review.js
 - src/hooks/test-pre-pr-branch-review.js
 - src/hooks/test-review-config.js
+- src/hooks/test-steps.js
 - src/hooks/test-tdd-mandate.js
 - src/hooks/test-verify-preflight.js
 - src/test-branch-review-skill.js
@@ -62,6 +66,12 @@
 - tools/test-sonar-triage.js
 
 ## History
+
+- 2026-12-17 `6618f1a` — sdlc-review-loop-fixes S11a1: a cognitive-complexity scorer and an S5778 check (library only)
+  - .claude-plugin/plugin.json
+  - src/hooks/lib/complexity-ast.py
+  - src/hooks/lib/complexity.js
+  - src/hooks/test-complexity.js
 
 - 2026-12-16 `813c65c` — sdlc-review-loop-fixes S10: the verify preflight flags S3, probe and cluster steps as needing live access
   - .claude-plugin/plugin.json
