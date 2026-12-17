@@ -70,6 +70,14 @@
 
 ## History
 
+- 2026-12-17 `c6f07aa` — sdlc-review-loop-fixes S11c: a 4-line "Code shape" block at session start in opted-in repos
+  - .claude-plugin/plugin.json
+  - README.md
+  - src/hooks/lib/steps.js
+  - src/hooks/session-start-instructions.js
+  - src/hooks/test-session-start-instructions.js
+  - src/hooks/test-steps.js
+
 - 2026-12-17 `d33abe1` — sdlc-review-loop-fixes S11b: implementer and reviewer prompts carry the complexity and test-writing rules
   - .claude-plugin/plugin.json
   - README.md
@@ -209,3 +217,13 @@
   - src/hooks/lib/branch-report.js
   - src/hooks/test-branch-report.js
   - src/hooks/test-branch-review-cli.js
+
+## Verification — 2026-12-17 @ c6f07aa
+
+| # | Criterion | Result | Evidence |
+| --- | --- | --- | --- |
+| 1 | Running `bash tools/run-tests.sh` exits 0. | PASS | `bash tools/run-tests.sh` printed `Files: 71  failed: 0` and exited 0 |
+| 2 | Running `claude plugin validate .` exits 0 and `node tools/plugin-version.js check` exits 0. | PASS | `claude plugin validate .` printed "Validation passed with warnings" and exited 0. `node tools/plugin-version.js check` exited 0. |
+| 3 | Running `node src/hooks/branch-review-cli.js plan` prints `passFiles` and `excluded`. | PASS | `node src/hooks/branch-review-cli.js plan` exited 0 and printed JSON containing `"passFiles":25` and `"excluded":[]` |
+
+**Verdict**: PASS
