@@ -80,13 +80,13 @@ line for each call or data handoff that leaves your group:
 `path:NN -> path:NN`. Write `None found, checked: X, Y` if nothing leaves the
 group. The cross-file pass reads only the files these lines name.
 
-Cross-file pass only. Read only the files in <pass files>, at most
-<pass file cap> files. Do not read the files in <deferred files>. Copy each of
-them under `## Seams deferred`, one bullet per file, after the findings. That
-section does not change the verdict. In any other pass, <pass file cap> and
-<deferred files> are "none". When <pass files> is "none", read the files of your
-pass scope as before. When <deferred files> is "none", write no
-`## Seams deferred` section.
+Cross-file pass only. In any other pass, ignore this paragraph: <pass files>,
+<pass file cap> and <deferred files> are "none" there. In the cross-file pass,
+read only the files in <pass files>, at most <pass file cap> files. Do not read
+the files in <deferred files>. Copy each of them under `## Seams deferred`, one
+bullet per file, after the findings. That section does not change the verdict.
+When <pass files> is "none", read the files of your pass scope as before. When
+<deferred files> is "none", write no `## Seams deferred` section.
 
 ## Not read
 
@@ -140,9 +140,15 @@ You have no write tool. Write the report with Bash, for example
 `cat > <report path> <<'EOF'` ... `EOF`. `<report path>` is the only file you
 may write; the no-edits rule still holds for the repository. Then run
 `node <plugin>/src/hooks/branch-review-cli.js check-report <report path>`
-yourself (on a group pass add `--group`, which requires `## Seams`). Every report needs a
-`## Not read` section; write `None` when you read every assigned file. Fix any problem it lists and rerun until it exits 0. End your reply
-with the command's verdict.
+yourself (on a group pass add `--group`, which requires `## Seams` holding a seam line
+or a `None found, checked: X, Y` line). Every report needs a `## Not read`
+section; write `None` when you read every assigned file. Fix the format
+problems it lists (a missing section, bad evidence, a bad trailer, an empty
+Seams section) and rerun until only verdict problems remain. Exit 1 caused only
+by an honest CONFIRMED CRITICAL finding, `BRANCH_GATE: FAIL` or a Not read
+bullet is the correct result. Report it as is. Never drop a finding, flip the
+trailer or delete a Not read bullet to get exit 0. End your reply with the
+command's verdict.
 
 ## Trailer
 

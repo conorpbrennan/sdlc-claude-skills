@@ -136,7 +136,7 @@
         "matcher": "Read|Bash|Skill|Agent"
       },
       {
-        "matcher": "Edit|Write",
+        "matcher": "Edit|Write|MultiEdit",
         "hooks": [
           {
             "type": "command",

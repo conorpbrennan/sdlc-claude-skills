@@ -324,10 +324,23 @@ unstageFiles(PRE_STAGED);
 // is about the dummy file it stages, not the caller's work: hide the tracked
 // edits from `git status` for the run. The flag lives in the index, which is
 // restored from INDEX_COPY on exit. The files the drift cases edit themselves
-// are left visible.
+// are left visible. Every modified tracked file is hidden (the unstaged ones
+// and the files just unstaged), not only those staged at suite start. A hard
+// kill (SIGKILL) skips the exit restore and leaves the flag set; clear it with
+// `git update-index --no-assume-unchanged <file>` (list the hidden files with
+// `git ls-files -v | grep '^h'`).
 const DRIFT_CASE_FILES = ['tools/analyze-review-timing.py', 'src/hooks/test-commit-command.js',
     'src/hooks/lib/plugin-names.js'];
-for (const f of PRE_STAGED.filter(p => !DRIFT_CASE_FILES.includes(p))) {
+function modifiedTracked() {
+    try {
+        const out = execSync('git diff --name-only', {
+            encoding: 'utf-8', cwd: REPO_ROOT, stdio: ['pipe', 'pipe', 'pipe']
+        }).trim();
+        return out ? out.split('\n').filter(Boolean) : [];
+    } catch (e) { return []; }
+}
+const HIDE_FILES = Array.from(new Set(PRE_STAGED.concat(modifiedTracked())));
+for (const f of HIDE_FILES.filter(p => !DRIFT_CASE_FILES.includes(p))) {
     try { execFileSync('git', ['update-index', '--assume-unchanged', '--', f], { cwd: REPO_ROOT, stdio: 'pipe' }); }
     catch (e) { /* new in the index: untracked after the unstage, nothing to hide */ }
 }
@@ -2009,6 +2022,58 @@ try {
             const text = JSON.stringify(r);
             assert('retry with a Refactor trailer: not the repeat-block', text.includes('Same diff blocked'), false);
             assert('retry with a Refactor trailer: full review asked', text.includes('declares a refactor'), true);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
+
+    // A PASS marker records the diff and coverage hashes, not the message. A
+    // refactor verdict depends on the message, so a marker written for a
+    // declared refactor must not approve the same diff under another message.
+    for (const [name, firstMsg, nextMsg, wantApprove, expectText] of [
+        ['marker from a declared refactor, then a plain message: no_tests block',
+            declare('tests/test_app.py'), 'refactor app\n', false, 'no_tests'],
+        ['marker from a declared refactor, then a ref not in HEAD: blocked, names it',
+            declare('tests/test_app.py'), declare('tests/test_nope.py'), false, 'tests/test_nope.py is not in HEAD'],
+        ['marker from a declared refactor, then the same declaration: marker approves',
+            declare('tests/test_app.py'), declare('tests/test_app.py'), true, ''],
+    ]) {
+        const dir = buildRepo(HEAD_WITH_TEST);
+        try {
+            fs.writeFileSync(path.join(dir, 'msg.txt'), firstMsg, 'utf-8');
+            r = runMandate({}, { ...FILE_CMD, cwd: dir });
+            assert(name + ' (setup: full review asked)', JSON.stringify(r).includes('declares a refactor'), true);
+            fs.writeFileSync(path.join(dir, '.git', '.claude-last-review'),
+                'PASS\n' + gitReadLib.stagedDiffHash(dir) + '\nnone\ncode-reviewer:round1:PASS', 'utf-8');
+            fs.writeFileSync(path.join(dir, 'msg.txt'), nextMsg, 'utf-8');
+            r = runMandate({}, { ...FILE_CMD, cwd: dir });
+            if (wantApprove) {
+                assert(name, r.decision, 'approve');
+            } else {
+                assert(name, tddBlocked(r) && JSON.stringify(r).includes(expectText), true);
+            }
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
+
+    // The review-in-flight retry restates the declared line from the CURRENT
+    // message: it carries the line, and a changed reason replaces the old one.
+    {
+        const dir = buildRepo(HEAD_WITH_TEST);
+        try {
+            const declareAs = reason => 'refactor app\n\nRefactor: ' + reason + '; covered by tests/test_app.py\n';
+            fs.writeFileSync(path.join(dir, 'msg.txt'), declareAs('first reason'), 'utf-8');
+            runMandate({}, { ...FILE_CMD, cwd: dir });
+            fs.writeFileSync(path.join(dir, '.git', '.claude-last-review'), 'BLOCK\nstale', 'utf-8');
+            r = runMandate({}, { ...FILE_CMD, cwd: dir });
+            let text = JSON.stringify(r);
+            assert('in-flight retry: names the review in flight', text.includes('A review was requested'), true);
+            assert('in-flight retry: carries the declared-refactor line', text.includes('This commit declares a refactor (first reason)'), true);
+            fs.writeFileSync(path.join(dir, 'msg.txt'), declareAs('second reason'), 'utf-8');
+            text = JSON.stringify(runMandate({}, { ...FILE_CMD, cwd: dir }));
+            assert('in-flight retry, message changed: the new reason', text.includes('declares a refactor (second reason)'), true);
+            assert('in-flight retry, message changed: the old reason is gone', text.includes('first reason'), false);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

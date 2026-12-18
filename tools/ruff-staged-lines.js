@@ -102,7 +102,7 @@ function main() {
     console.error(`ruff-staged-lines: stdin is not ruff JSON output (${e.message})`);
     process.exit(1);
   }
-  const root = process.cwd();
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
   const kept = filterFindings(findings, readStagedLines(root), root);
   for (const f of kept) {
     console.log(`${path.relative(root, f.filename)}:${f.location.row}:${f.location.column}: ${f.code} ${f.message}`);

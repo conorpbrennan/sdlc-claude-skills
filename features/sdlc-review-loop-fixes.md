@@ -71,6 +71,28 @@
 
 ## History
 
+- 2026-12-18 `730e087` — sdlc-review-loop-fixes: fix the round-2 branch review findings
+  - .claude-plugin/plugin.json
+  - README.md
+  - commands/commit-prep.md
+  - skills/branch-review-run/SKILL.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - skills/sonar-triage/SKILL.md
+  - src/hooks/branch-review-cli.js
+  - src/hooks/lib/branch-report.js
+  - src/hooks/lib/complexity-ast.py
+  - src/hooks/post-edit-complexity.js
+  - src/hooks/pre-commit-review.js
+  - src/hooks/session-start-instructions.js
+  - src/hooks/test-branch-report.js
+  - src/hooks/test-branch-review-cli.js
+  - src/hooks/test-complexity.js
+  - src/hooks/test-pre-commit-review.js
+  - src/hooks/test-session-start-instructions.js
+  - src/test-branch-review-skill.js
+  - tools/sonar-triage.js
+  - tools/test-ruff-staged-lines.js
+
 - 2026-12-17 `3d0bb38` — sdlc-review-loop-fixes: fix the five IMPORTANT findings of the branch review
   - .claude-plugin/plugin.json
   - .claude/hygiene-repos.json.example

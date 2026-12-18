@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PostToolUse hook on Edit|Write: after a Python file is saved in a repo listed
+// PostToolUse hook on Edit|Write|MultiEdit: after a Python file is saved in a repo listed
 // in hygiene-repos.json, reports functions on the touched lines whose cognitive
 // complexity is over the repo's maxComplexity, plus ruff PT018/PT011 hits and
 // S5778 hits on those lines. Feedback only: it never blocks and never exits
@@ -18,12 +18,17 @@ const STEP_ID = 'post-edit-complexity';
 const EVENT = 'PostToolUse';
 const TOOL_EDIT = 'Edit';
 const TOOL_WRITE = 'Write';
+const TOOL_MULTI = 'MultiEdit';
+const PLATFORM_WINDOWS = 'win32';
+const WINDOWS_EXT = '.exe';
 const PY_EXT = '.py';
 const DEFAULT_LIMIT = 15;
 const ENV_REPOS_CONFIG = 'HYGIENE_REPOS_CONFIG';
 const KEY_REPOS = 'repos';
 const KEY_LIMIT = 'maxComplexity';
 const RUFF = 'ruff';
+// Must stay under the hook's timeout (10 s) in hooks/hooks.json, key hooks.PostToolUse[].hooks[].timeout
+// of the post-edit-complexity.js entry; change them together.
 const TOTAL_BUDGET_MS = 9000;
 const RUFF_MIN_TIMEOUT_MS = 1000;
 const START_MS = Date.now();
@@ -36,6 +41,17 @@ const SESSION_UNKNOWN = 'nosession';
 const SESSION_UNSAFE = /[^A-Za-z0-9_-]/g;
 const SEP = '\n';
 
+// Lists the file names an executable may have on a platform.
+//
+// Args:
+//   name: executable name without extension.
+//   platform: a process.platform value.
+// Returns:
+//   names to try in order: the .exe form first on Windows.
+function executableNames(name, platform) {
+    return platform === PLATFORM_WINDOWS ? [name + WINDOWS_EXT, name] : [name];
+}
+
 // Finds an executable on PATH (no shell, no uvx).
 //
 // Args:
@@ -45,13 +61,23 @@ const SEP = '\n';
 function findOnPath(name) {
     for (const d of (process.env.PATH || '').split(path.delimiter)) {
         if (!d) continue;
-        const p = path.join(d, name);
-        try {
-            fs.accessSync(p, fs.constants.X_OK);
-            if (fs.statSync(p).isFile()) return p;
-        } catch (e) { /* try the next directory */ }
+        for (const n of executableNames(name, process.platform)) {
+            const p = path.join(d, n);
+            try {
+                fs.accessSync(p, fs.constants.X_OK);
+                if (fs.statSync(p).isFile()) return p;
+            } catch (e) { /* try the next name or directory */ }
+        }
     }
     return null;
+}
+
+// Args:
+//   elapsedMs: milliseconds spent since the hook started.
+// Returns:
+//   the ruff timeout: the total budget left, never under RUFF_MIN_TIMEOUT_MS.
+function ruffTimeout(elapsedMs) {
+    return Math.max(RUFF_MIN_TIMEOUT_MS, TOTAL_BUDGET_MS - elapsedMs);
 }
 
 // Reads the repo's maxComplexity from hygiene-repos.json.
@@ -98,11 +124,11 @@ function linesOf(text, at, piece) {
     return { from, to: from + body.split(SEP).length - 1 };
 }
 
-// Works out the line range an edit touched.
+// Locates one edit in the saved text.
 //
 // Args:
-//   input: the parsed hook stdin object (tool_name, tool_input).
-//   file: path of the saved file.
+//   edit: {new_string, replace_all} of an Edit or one MultiEdit entry.
+//   text: the saved file content.
 // Returns:
 //   {from, to} (1-based, inclusive), or null when nothing can be located.
 //   Also null when the edit is ambiguous: replace_all, or a new_string that
@@ -110,26 +136,43 @@ function linesOf(text, at, piece) {
 //   string that must be unique, because it is what the Edit wrote verbatim;
 //   a unique piece pins the edit even if its stripped body repeats elsewhere.
 //   A missed report is acceptable, a report on an untouched function is not.
-function touchedRange(input, file) {
-    if (input.tool_name === TOOL_WRITE) return { from: 1, to: Infinity };
-    if (input.tool_name !== TOOL_EDIT) return null;
-    const piece = input.tool_input.new_string;
+function editRange(edit, text) {
+    const piece = edit && edit.new_string;
     if (typeof piece !== 'string' || !piece) return null;
-    if (input.tool_input.replace_all === true) return null;
-    const text = fs.readFileSync(file, 'utf8');
+    if (edit.replace_all === true) return null;
     const at = text.indexOf(piece);
     if (at < 0 || text.indexOf(piece, at + 1) >= 0) return null;
     return linesOf(text, at, piece);
 }
 
+// Works out the line ranges an edit touched.
+//
 // Args:
-//   range: {from, to}.
+//   input: the parsed hook stdin object (tool_name, tool_input).
+//   file: path of the saved file.
+// Returns:
+//   an array of {from, to} ranges (1-based, inclusive): one for an Edit, one per
+//   locatable entry of a MultiEdit, the whole file for a Write. null when no
+//   range can be located (every edit ambiguous or absent).
+function touchedRanges(input, file) {
+    if (input.tool_name === TOOL_WRITE) return [{ from: 1, to: Infinity }];
+    let edits;
+    if (input.tool_name === TOOL_EDIT) edits = [input.tool_input];
+    else if (input.tool_name === TOOL_MULTI && Array.isArray(input.tool_input.edits)) edits = input.tool_input.edits;
+    else return null;
+    const text = fs.readFileSync(file, 'utf8');
+    const ranges = edits.map((e) => editRange(e, text)).filter(Boolean);
+    return ranges.length ? ranges : null;
+}
+
+// Args:
+//   ranges: array of {from, to}.
 //   start: first line of the span.
 //   end: last line of the span.
 // Returns:
-//   true when the span overlaps the range.
-function overlaps(range, start, end) {
-    return start <= range.to && end >= range.from;
+//   true when the span overlaps any of the ranges.
+function overlaps(ranges, start, end) {
+    return ranges.some((r) => start <= r.to && end >= r.from);
 }
 
 // Lists the scorer's findings on the touched lines.
@@ -168,7 +211,7 @@ function ruffLines(ruffPath, file, range, limit, withC901) {
     args.push(file);
     let out = '';
     try {
-        out = execFileSync(ruffPath, args, { encoding: 'utf8', timeout: Math.max(RUFF_MIN_TIMEOUT_MS, TOTAL_BUDGET_MS - (Date.now() - START_MS)), maxBuffer: RUFF_MAX_BUFFER, stdio: ['ignore', 'pipe', 'ignore'] });
+        out = execFileSync(ruffPath, args, { encoding: 'utf8', timeout: ruffTimeout(Date.now() - START_MS), maxBuffer: RUFF_MAX_BUFFER, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch (e) {
         out = e && typeof e.stdout === 'string' ? e.stdout : '';
     }
@@ -221,7 +264,7 @@ function stepIsOn(dir) {
 // Returns:
 //   an array of report lines (possibly empty).
 function collect(input, file, dir) {
-    const range = touchedRange(input, file);
+    const range = touchedRanges(input, file);
     if (!range) return [];
     const limit = repoLimit(dir);
     const scored = scoreFile(file);
@@ -248,14 +291,18 @@ function decide(input) {
     return { hookSpecificOutput: { hookEventName: EVENT, additionalContext: `sdlc post-edit-complexity:${SEP}${lines.join(SEP)}` } };
 }
 
-let raw = '';
-process.stdin.setEncoding('utf-8');
-process.stdin.on('data', (chunk) => { raw += chunk; });
-process.stdin.on('end', () => {
-    try {
-        const out = decide(JSON.parse(raw));
-        if (out) process.stdout.write(JSON.stringify(out));
-    } catch (e) {
-        // Fail open: this is feedback only and must never break an edit.
-    }
-});
+if (require.main === module) {
+    let raw = '';
+    process.stdin.setEncoding('utf-8');
+    process.stdin.on('data', (chunk) => { raw += chunk; });
+    process.stdin.on('end', () => {
+        try {
+            const out = decide(JSON.parse(raw));
+            if (out) process.stdout.write(JSON.stringify(out));
+        } catch (e) {
+            // Fail open: this is feedback only and must never break an edit.
+        }
+    });
+}
+
+module.exports = { ruffTimeout, executableNames };

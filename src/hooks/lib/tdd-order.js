@@ -445,20 +445,33 @@ function mandateInForce(repoPath, opts) {
 // A commit that changes implementation only may say which existing tests cover it:
 //   Refactor: <reason>; covered by <ref>[, <ref>]...
 // where a ref is a repo-relative test path or `<path>::<name>`. The trailer is one
-// line in the message's LAST paragraph; the key is case-sensitive.
-const REFACTOR_LINE_RE = /^Refactor:[ \t]+(\S[^;]*);[ \t]+covered by[ \t]+(\S.*)$/;
+// line in the message's last paragraph that is not a pure trailer block (every line
+// `Key: value`, none of them `Refactor:`), so `Co-Authored-By:` / `Signed-off-by:`
+// paragraphs may follow it. That paragraph may hold only trailer-shaped lines, so a
+// Refactor line buried in prose is not accepted. The key is case-sensitive. The
+// reason may hold `;`: it runs to the last `; covered by `.
+const REFACTOR_LINE_RE = /^Refactor:[ \t]+(\S.*);[ \t]+covered by[ \t]+(\S.*)$/;
 const REFACTOR_KEY_RE = /^Refactor:/;
 const REF_NAME_SEPARATOR = '::';
+
+const TRAILER_LINE_RE = /^[A-Za-z][A-Za-z0-9-]*:\s/;
 
 // Args:
 //   text: a commit message.
 // Returns:
-//   string[]: the lines of the last paragraph (after the last blank line).
+//   string[]: the lines of the declaration paragraph: the last paragraph after
+//   dropping trailing pure-trailer paragraphs (no `Refactor:` line). Empty when
+//   that paragraph holds a line that is not trailer-shaped (prose).
 function lastParagraphLines(text) {
-    const lines = String(text || '').replace(/\s+$/, '').split(/\r?\n/);
-    let start = lines.length;
-    while (start > 0 && lines[start - 1].trim() !== '') start--;
-    return lines.slice(start);
+    const paras = String(text || '').replace(/\s+$/, '').split(/\r?\n/)
+        .reduce((acc, line) => {
+            if (line.trim() === '') { if (acc[acc.length - 1].length) acc.push([]); } else acc[acc.length - 1].push(line);
+            return acc;
+        }, [[]]);
+    const isTrailerBlock = p => p.length > 0 && p.every(l => TRAILER_LINE_RE.test(l)) && !p.some(l => REFACTOR_KEY_RE.test(l));
+    while (paras.length > 1 && isTrailerBlock(paras[paras.length - 1])) paras.pop();
+    const last = paras[paras.length - 1];
+    return last.every(l => TRAILER_LINE_RE.test(l)) ? last : [];
 }
 
 // Args:

@@ -563,7 +563,7 @@ message. An unreadable lock or venv is one warning line. A failing check still b
 
 The recipe runs pytest with `-n auto --dist loadfile` when xdist imports and
 warns and runs serially otherwise; move any fixed-path fixture (`.db`,
-`.sqlite`, `/tmp/<name>`) to `tmp_path_factory` before a repo opts in.
+`.sqlite`, `/tmp/<name>`) to a `tmp_path` fixture (function-scoped tests) or `tmp_path_factory` (shared fixtures only) before a repo opts in.
 
 The hook runs `bash -c`, not a login shell, so conda must be sourced
 explicitly in `setup`.
@@ -726,7 +726,7 @@ The rules:
 
 Hygiene and verify stay opt-in per repo. A repo must be listed in `~/.claude/hygiene-repos.json` or `~/.claude/verify-repos.json` for the step to run. `"hygiene": true` in the block does not add a repo to either list. Setting it to `false` switches the step off even for a listed repo.
 
-Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. The exception is `hygiene-repos.json`: `post-edit-complexity.js`, `lib/complexity.js` and `pre-commit-hygiene.js` always read `~/.claude/hygiene-repos.json`, whatever `$CLAUDE_CONFIG_DIR` says. Repo files live in `<repo>/.claude/`.
+Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. The exception is `hygiene-repos.json`: `post-edit-complexity.js`, `lib/complexity.js`, `pre-commit-hygiene.js` and `pre-commit-review.js` always read `~/.claude/hygiene-repos.json`, whatever `$CLAUDE_CONFIG_DIR` says. Each checks the `HYGIENE_REPOS_CONFIG` environment override first. Repo files live in `<repo>/.claude/`.
 
 | Area | Guard | Steps | Alias (still works) |
 |---|---|---|---|
@@ -744,7 +744,7 @@ Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. The excep
 | `standalone` | no | `marketplace-autoupdate` | `touch ~/.claude/sdlc-autoupdate.disabled`, or set `"autoUpdate": false` on the marketplace entry. See [Auto-update](#auto-update). |
 | `standalone` | no | `session-instructions` | None. |
 | `standalone` | no | `post-edit-complexity` | `/sdlc:steps off post-edit-complexity`. It is opt-in: it runs only in repos listed in `~/.claude/hygiene-repos.json`, and prints a note for each over-limit function on the lines an edit touched. |
-| `standalone` | no | `code-shape-guidance` | `/sdlc:steps off code-shape-guidance`. It is opt-in: the session-start hook adds a five-line complexity note only in repos listed in `~/.claude/hygiene-repos.json`. |
+| `standalone` | no | `code-shape-guidance` | `/sdlc:steps off code-shape-guidance`. It is opt-in: the session-start hook adds a four-line complexity note only in repos listed in `~/.claude/hygiene-repos.json`. |
 | Status line | n/a | the installed `statusLine` key | `/sdlc:statusline remove`, or edit `statusLine` out of `settings.json`. Not a `steps` block entry. |
 | Everything | n/a | the whole plugin | `/plugin disable sdlc@sdlc-claude-skills`. This switches off every hook, skill and command. |
 

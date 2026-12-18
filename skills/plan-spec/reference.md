@@ -811,6 +811,12 @@ implementer pass. The test an author applies before writing it:
 
 - Its TESTS FIRST needs at most eight test functions. A step that needs more
   is two steps.
+- Near-limit rule, for the plan writer: when a step touches a function
+  scoring 12 or more, the step's TESTS FIRST includes a pinning test that
+  passes on the unchanged function, and the extraction happens inside the
+  same step and commit. When the pin needs its own commit (it is large, or
+  it must land before other work), write it as its own step ahead of the
+  change. The implementer prompt never asks for two commits.
 - An implementer finishes it in about 40 tool calls or fewer. Cost grows
   with every turn, because the whole context is re-read each time: runs over
   50 turns were 54% of implementer spend. A step expected to exceed 40 splits
@@ -1318,13 +1324,15 @@ Rules for you specifically:
   one condition per `assert`; `tmp_path` in function-scoped tests (not
   `tmp_path_factory`); fixtures passed as parameters (not
   `request.getfixturevalue`); `pytest_plugins` only in `conftest.py`.
-- Every function stays under 15 complexity. Split by named intent, not by
+- Every function stays at most 15 complexity. Split by named intent, not by
   line count.
 - Near-limit rule: when the step touches a function already scoring 12 or
-  more, the step brief requires two commits before the change. First a
-  test-only commit that pins the function's behaviour. Then a helper
-  extraction with no behaviour change. Then the step's change. Shape:
-  `4cb577f` (pin) and `01e5329` (clean-up).
+  more, work in this order inside the one step, without a commit. First
+  write a pinning test for the function and run it green on the unchanged
+  function. Then extract a helper with no behaviour change and run the pin
+  again. Then make the step's change. The orchestrator makes the one commit
+  for the whole step. If the step cannot be done this way, stop and report
+  (§18.4); do not commit.
 - A choice inside the step's stated scope: take the conservative option,
   record it in your report, continue (§18.5). A choice that changes what the step delivers, its file set, its
   signatures or its gate: stop before committing and propose the amendment

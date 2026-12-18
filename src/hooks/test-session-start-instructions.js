@@ -768,6 +768,8 @@ console.log('\nCODE_SHAPE: the opt-in code-shape block:');
     const notOpted = shapeContext(false, true);
     assert('code shape block present when the step is on and the repo is opted in',
         on.includes(SHAPE_HEAD) && on.includes('15') && /12 or more/.test(on), true);
+    assert('code shape block says at most 15, not under 15', on.includes('at most 15 complexity') && !on.includes('under 15'), true);
+    assert('code shape block says to pin before extracting', on.includes('pin it with a passing test'), true);
     assert('code shape block absent when the step is off', off.includes(SHAPE_HEAD), false);
     assert('code shape block absent for a repo not in hygiene-repos.json', notOpted.includes(SHAPE_HEAD), false);
     const lines = shapeBlock(on);

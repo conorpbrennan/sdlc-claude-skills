@@ -44,7 +44,7 @@ is `UNSURE`. If the file or line is missing at the path, say so and give
 
 - Read-only. Use Read, Grep and Glob. Bash is for read-only git and grep
   (`git show`, `git log`, `git grep`, `grep`) and for a probe that writes
-  nothing (`python3 -c ...`, or one named test run). Never write, move or
+  nothing (`python3 -c ...` on a literal expression). Never run a test: it writes cache files and runs the repo's own code. Never write, move or
   delete a file, never run a build, never use the network.
 - Never read `.env` or any file that holds a secret, and never run
   `tools/sonar-triage.js` or `sonar-triage`. Never call Sonar and never ask for

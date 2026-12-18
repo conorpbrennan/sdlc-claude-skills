@@ -523,6 +523,15 @@ for (const [name, text, want] of [
         { reason: 'merge a with', refs: [{ path: 'tests/test_a.py', name: 'test_a' }] }],
     ['no semicolon', 'msg\n\nRefactor: pull out a constant covered by tests/test_a.py\n', null],
     ['trailer not in the last paragraph', 'Refactor: r; covered by tests/test_a.py\n\nmore text\n', null],
+    ['followed by a Co-Authored-By paragraph', 'msg\n\nRefactor: r; covered by tests/test_a.py\n\nCo-Authored-By: X <x@y>\n',
+        { reason: 'r', refs: [{ path: 'tests/test_a.py', name: null }] }],
+    ['body, own paragraph, then two trailer paragraphs', 'msg\n\nbody prose\n\nRefactor: r; covered by tests/test_a.py\n\nSigned-off-by: A <a@b>\n\nCo-Authored-By: X <x@y>',
+        { reason: 'r', refs: [{ path: 'tests/test_a.py', name: null }] }],
+    ['Refactor line inside a prose paragraph', 'msg\n\nsome prose here\nRefactor: r; covered by tests/test_a.py\n\nCo-Authored-By: X <x@y>\n', null],
+    ['Refactor line inside a prose paragraph, last', 'msg\n\nRefactor: r; covered by tests/test_a.py\nmore prose\n', null],
+    ['Refactor in the last paragraph', 'msg\n\nRefactor: r; covered by tests/test_a.py', { reason: 'r', refs: [{ path: 'tests/test_a.py', name: null }] }],
+    ['a semicolon in the reason', 'Refactor: rename x; tidy y; covered by tests/a.py',
+        { reason: 'rename x; tidy y', refs: [{ path: 'tests/a.py', name: null }] }],
     ['lower-case key', 'msg\n\nrefactor: r; covered by tests/test_a.py\n', null],
 ]) {
     assert(name, tdd.parseRefactorDeclaration(text), want);

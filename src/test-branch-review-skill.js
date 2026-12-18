@@ -131,6 +131,11 @@ console.log('\nbranch-review loop: placeholder table covers every pass type:');
     ok('prompt: "none" <pass files> means read the pass scope; "none" <deferred files> means no Seams deferred section',
         /<pass files>[^.]*"none"[^.]*pass scope/.test(prompt.replace(/\s+/g, ' ')) &&
         /<deferred files>[^.]*"none"[^.]*no `## Seams deferred`/.test(prompt.replace(/\s+/g, ' ')));
+    const pflat2 = prompt.replace(/\s+/g, ' ');
+    ok('prompt: the cross-file paragraph says to ignore it in any other pass',
+        /In any other pass, ignore this paragraph/.test(pflat2) && !/Read only the files in <pass files>, at most/.test(pflat2));
+    ok('prompt: exit 1 from a CRITICAL, FAIL trailer or Not read bullet is correct and is never edited away',
+        !/rerun until it exits 0/.test(pflat2) && /CONFIRMED CRITICAL finding[^.]*correct result/.test(pflat2) && /Never drop a finding/.test(pflat2));
 }
 
 console.log('\nbranch-review loop: bounded Not read follow-up:');

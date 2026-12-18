@@ -255,11 +255,18 @@ for (const [name, file, wantStatus, wantVerdict] of reportRows) {
     assert(name + ' (exit, verdict)', [res.status, res.json ? res.json.verdict : undefined], [wantStatus, wantVerdict]);
 }
 
-const seamsFile = reportFile('seams.md', report('BRANCH_GATE: PASS').replace('## Not read', '## Seams\nsrc/a.js:3 calls src/b.js:9\n## Not read'));
+const seamsFile = reportFile('seams.md', report('BRANCH_GATE: PASS').replace('## Not read', '## Seams\nsrc/a.js:3 -> src/b.js:9\n## Not read'));
 assert('--group before the path fails a report with no Seams',
     run([CHECK, '--group', reportFile('noseams.md', report('BRANCH_GATE: PASS'))], SCRATCH, null).status, EXIT_FAIL);
 assert('--group after the path passes a report with Seams', run([CHECK, seamsFile, '--group'], SCRATCH, null).status, EXIT_OK);
 assert('without --group Seams is not required', run([CHECK, reportFile('noseams2.md', report('BRANCH_GATE: PASS'))], SCRATCH, null).status, EXIT_OK);
+
+assert('plan --group exits 2', run(['plan', '--group'], SCRATCH, null).status, EXIT_USAGE);
+assert('known --group exits 2', run(['known', '--group', seamsFile], SCRATCH, null).status, EXIT_USAGE);
+assert('status --group exits 2', run(['status', '--group'], SCRATCH, null).status, EXIT_USAGE);
+const emptySeams = reportFile('emptyseams.md', report('BRANCH_GATE: PASS').replace('## Not read', '## Seams\n## Not read'));
+assert('--group fails an empty Seams section', run([CHECK, emptySeams, '--group'], SCRATCH, null).status, EXIT_FAIL);
+assert('usage text names --group', run(['bogus'], SCRATCH, null).stderr.includes('--group'), true);
 
 // known: one line per finding across reports, de-duplicated on title and evidence.
 const findingBlock = (id, title, ev) => '### F' + id + ' CONFIRMED IMPORTANT ' + title + '\nSee ' + ev + ' here.\n';
@@ -272,15 +279,17 @@ assert('known prints one line per finding across two reports, de-duplicated',
 const critBlock = '### F1 CONFIRMED CRITICAL Open hole\nSee src/z.js:1 here.\n### F2 PLAUSIBLE ADVISORY No evidence\nNothing.\n';
 const knownC = reportFile('known-c.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', critBlock + findingBlock(3, 'Slow loop', 'src/a.js:12') + 'BRANCH_GATE: FAIL'));
 const knownCRes = run(['known', knownC], SCRATCH, null);
-assert('known omits CONFIRMED CRITICAL, prints no (null) and names the drop',
+const critLine = '- F1 CONFIRMED CRITICAL Open hole (src/z.js:1)';
+const critHead = 'Open CRITICAL findings to re-check:';
+assert('known lists CONFIRMED CRITICAL under a heading after the others',
     [knownCRes.status, knownCRes.stdout.trim().split('\n')],
-    [EXIT_OK, ['- F2 PLAUSIBLE ADVISORY No evidence', '- F3 CONFIRMED IMPORTANT Slow loop (src/a.js:12)', 'Open CONFIRMED CRITICAL findings are not listed; re-report any still present.']]);
+    [EXIT_OK, ['- F2 PLAUSIBLE ADVISORY No evidence', '- F3 CONFIRMED IMPORTANT Slow loop (src/a.js:12)', critHead, critLine]]);
 const critOnly = reportFile('known-crit.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', critBlock.split('### F2')[0] + 'BRANCH_GATE: FAIL'));
-assert('known prints none plus the dropped-CRITICAL note when only CRITICAL remain',
+assert('known prints none, then the heading and the CRITICAL line, when only CRITICAL remain',
     run(['known', critOnly], SCRATCH, null).stdout.trim().split('\n'),
-    ['none', 'Open CONFIRMED CRITICAL findings are not listed; re-report any still present.']);
-assert('known prints the dropped note after listed findings too', knownCRes.stdout.trim().split('\n').pop(),
-    'Open CONFIRMED CRITICAL findings are not listed; re-report any still present.');
+    ['none', critHead, critLine]);
+assert('known de-duplicates a CRITICAL repeated across reports',
+    run(['known', critOnly, critOnly], SCRATCH, null).stdout.trim().split('\n'), ['none', critHead, critLine]);
 const cleanRep = reportFile('known-clean.md', report('BRANCH_GATE: PASS'));
 assert('known prints just none when nothing was found', run(['known', cleanRep], SCRATCH, null).stdout.trim(), 'none');
 const dupFix = reportFile('known-dup.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', findingBlock(1, 'Title one', 'src/a.js:12') + findingBlock(2, 'Title two', 'src/a.js:12') + 'BRANCH_GATE: FAIL'));

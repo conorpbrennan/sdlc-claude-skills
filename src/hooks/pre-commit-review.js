@@ -866,6 +866,9 @@ function declaredRefactorLine(tddGate) {
         '(a new branch, a new public name, a changed return). ';
 }
 
+// Matches the line declaredRefactorLine writes, to strip it from a stored note.
+const DECLARED_LINE_RE = /This commit declares a refactor \([\s\S]*?a changed return\)\. /;
+
 /**
  * The TDD-order verdict for the staged commit.
  *
@@ -1056,6 +1059,21 @@ function main() {
     hookMeta.diff_hash_prefix = (diffHash || '').slice(0, 8);
     hookMeta.n_staged_files = codeFiles.length;
 
+    // The TDD verdict reads the commit message (a declared refactor), which the
+    // marker does not record. It is evaluated once, on first use, and the
+    // gate below reuses it.
+    let tddGateMemo = null;
+    const currentTddGate = () => {
+        if (!tddGateMemo) {
+            tddGateMemo = evaluateTddOrderGate(toplevel, hookData.transcript_path, !!shape.amend, tddState, input);
+        }
+        return tddGateMemo;
+    };
+    // A marker approval, and a replayed lock note, must not hide a TDD verdict
+    // that depends on the message: with the step on, they stand only when the
+    // gate for THIS command says continue.
+    const tddBlocksNow = () => tddState.on && currentTddGate().action !== 'continue';
+
     // Marker: a fresh PASS marker matching both hashes means the review passed.
     const markerBody = readMarkerBody(MARKER_FILE);
     const markerFresh = isFileFresh(MARKER_FILE, MARKER_MAX_AGE_MS);
@@ -1093,7 +1111,7 @@ function main() {
                         ', user: ~/.claude/' + reviewConfig.CONFIG_NAME + ').');
                 }
             }
-            if (parts[1] === diffHash && parts[2] === covHash) {
+            if (parts[1] === diffHash && parts[2] === covHash && !tddBlocksNow()) {
                 // The review this lock was written for has passed: measure it
                 // (lock -> marker match is the sub-agent's wall clock) and
                 // release it.
@@ -1135,17 +1153,26 @@ function main() {
     // Review off: no lock is read, removed or written; a later on-state finds none of ours.
     const lock = reviewOn ? readLock(LOCK_FILE) : null;
     if (lock && lock.fresh) {
-        if (lock.diffHash && diffHash && lock.diffHash === diffHash) {
+        if (lock.diffHash && diffHash && lock.diffHash === diffHash && tddBlocksNow()) {
+            // Same diff, but this message fails the TDD gate: the gate below
+            // answers. The lock stays for the retry that fixes the message.
+        } else if (lock.diffHash && diffHash && lock.diffHash === diffHash) {
+            // The stored note carries the declared-refactor line of the message
+            // that wrote the lock. Re-state it from the current message.
+            const note = lock.note.replace(DECLARED_LINE_RE, '') +
+                (tddState.on ? declaredRefactorLine(currentTddGate()) : '');
             const ago = lock.at !== null ? Math.round((Date.now() - lock.at) / 1000) : null;
             const reason = 'A review was requested' + (ago !== null ? ' ' + ago + 's ago' : '') +
                 ' for this exact staged diff and no PASS marker matches it';
             block('review-in-flight', reason,
-                'PRE_COMMIT_REVIEW: ' + lock.note + reason + '. Finish that review and, on ' +
+                'PRE_COMMIT_REVIEW: ' + note + reason + '. Finish that review and, on ' +
                     'TDD_GATE: PASS, run exactly: ' + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
                     TAG_NOTE + '; or run `rm ' +
                     shellQuote(LOCK_FILE) + '` to request a fresh review.');
         }
-        try { fs.unlinkSync(LOCK_FILE); } catch (e) {}
+        if (!(lock.diffHash && diffHash && lock.diffHash === diffHash)) {
+            try { fs.unlinkSync(LOCK_FILE); } catch (e) {}
+        }
     }
 
     // The TDD mandate, on by default in every repository. See
@@ -1156,7 +1183,7 @@ function main() {
     // diff the classifier called trivial was approved -- and given a PASS marker --
     // without the mandate ever being asked. No approval below this point may skip
     // it: every fast path also checks that the verdict is `continue`.
-    const tddGate = evaluateTddOrderGate(toplevel, hookData.transcript_path, !!shape.amend, tddState, input);
+    const tddGate = currentTddGate();
     timingLog.logEvent('tdd_order_gate', {
         ...hookMeta,
         action: tddGate.action,

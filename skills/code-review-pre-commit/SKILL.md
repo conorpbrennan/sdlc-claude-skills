@@ -64,7 +64,7 @@ timing log (`source=override`).
   sub-agent the repository path, the diff target (the staged diff unless
   files were named), the commit's stated intent in one paragraph, and,
   on a rerun, the previous round's open items with what changed.
-- A block message with a line starting "This commit declares a refactor (":
+- A block message that contains the sentence "This commit declares a refactor (...)" anywhere in it:
   pass that line to the reviewer verbatim. The reviewer runs the refs it
   names on the staged tree and ends `TDD_GATE: FAIL` if any fails, or if the
   diff changes behaviour (a new branch, a new public name, a changed

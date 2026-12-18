@@ -337,6 +337,49 @@ function hookEditTouches() {
     return c.includes('f: complexity 22, limit 15') && !c.includes('small');
 }
 
+// Builds a MultiEdit event on a.py holding OLD_AND_NEW; returns the world and the event.
+function multiEditEvent(edits) {
+    const w = hookWorld({ ruff: true });
+    const ev = writeEvent(w, 'a.py', OLD_AND_NEW);
+    ev.tool_name = 'MultiEdit';
+    ev.tool_input = { file_path: ev.tool_input.file_path, edits };
+    return { w, ev };
+}
+
+// A MultiEdit with one edit in the over-limit function and one elsewhere reports f.
+function hookMultiEditTouches() {
+    const { w, ev } = multiEditEvent([
+        { old_string: 'return 2', new_string: 'def small():\n    return 1' },
+        { old_string: 'x -= 2', new_string: '                            x -= 1' },
+    ]);
+    const c = ctxOf(runHook(w, ev));
+    return c.includes('f: complexity 22, limit 15') && !c.includes('small');
+}
+
+// A MultiEdit whose edits are all ambiguous (repeated new_string, replace_all) is silent.
+function hookMultiEditAmbiguous() {
+    const { w, ev } = multiEditEvent([
+        { old_string: 'zz', new_string: 'x -= 1' },
+        { old_string: 'zz', new_string: 'x -= 1', replace_all: true },
+    ]);
+    ev.tool_input.edits[0].new_string = 'return';
+    const r = runHook(w, ev);
+    return r.status === 0 && r.out === '';
+}
+
+// Cross-checks ruffTimeout against the hook's total budget at several elapsed times.
+function ruffTimeoutRows() {
+    const { ruffTimeout } = require('./post-edit-complexity.js');
+    return [[0, 9000], [4000, 5000], [8500, 1000], [20000, 1000]].every(([e, want]) => ruffTimeout(e) === want);
+}
+
+// Windows lookup tries ruff.exe first; elsewhere only ruff.
+function windowsNames() {
+    const m = require('./post-edit-complexity.js');
+    return m.executableNames('ruff', 'win32').join() === 'ruff.exe,ruff'
+        && m.executableNames('ruff', 'linux').join() === 'ruff';
+}
+
 const EDGE_CASES = {
     trailingLf: { text: 'X = 1\n' + NESTED_LOOPS, piece: 'X = 1\n' },
     trailingCrlf: { text: 'X = 1\r\n' + NESTED_LOOPS, piece: 'X = 1\r\n' },
@@ -439,9 +482,11 @@ const SIX_TEST_LINES = [
 
 function promptRules() {
     const impl = refSection('### 21.1 The implementer', '### 21.2 The reviewer');
-    return impl.includes('Every function stays under 15 complexity. Split by named intent, not by line count.') &&
-        impl.includes('`4cb577f`') && impl.includes('`01e5329`') && /12 or more/.test(impl) &&
-        /test-only commit/.test(impl);
+    const flat = impl.replace(/\s+/g, ' ');
+    return flat.includes('Every function stays at most 15 complexity. Split by named intent, not by line count.') &&
+        /12 or more/.test(flat) && /write a pinning test for the function and run it green on the unchanged function/.test(flat) &&
+        /Then extract a helper with no behaviour change/.test(flat) && /without a commit/.test(flat) &&
+        /stop and report/.test(flat);
 }
 
 function sixLines() {
@@ -453,7 +498,7 @@ function sixLines() {
 // Runs the scorer with ast.Match deleted, as on Python older than 3.10.
 function scorerWithoutMatch() {
     const code = 'import ast, runpy, sys; del ast.Match; sys.argv = ["x", sys.argv[1]]; '
-        + 'runpy.run_path(sys.argv[0] if False else ' + JSON.stringify(path.join(__dirname, 'lib', 'complexity-ast.py')) + ', run_name="__main__")';
+        + 'runpy.run_path(' + JSON.stringify(path.join(__dirname, 'lib', 'complexity-ast.py')) + ', run_name="__main__")';
     const f = write('nomatch.py', 'def f(a):\n    if a:\n        return 1\n    return 0\n');
     const r = spawnSync('python3', ['-c', code, f], { encoding: 'utf8' });
     const o = JSON.parse(r.stdout);
@@ -488,6 +533,10 @@ const checks = [
     ['Edit that starts with a newline does not report the function above', () => edgeSilent('leadingLf')],
     ['Edit whose new_string also occurs earlier in the file is silent', () => edgeSilent('repeatedPiece')],
     ['Edit with replace_all is silent', () => edgeSilent('replaceAll')],
+    ['MultiEdit reports the over-limit function an edit touched', hookMultiEditTouches],
+    ['MultiEdit with only ambiguous edits is silent', hookMultiEditAmbiguous],
+    ['ruff timeout is the budget left, never under 1000 ms', ruffTimeoutRows],
+    ['Windows lookup tries ruff.exe; other platforms only ruff', windowsNames],
     // Guard: hookEditTouches uses a unique new_string, so a unique match still reports.
     ['Edit with a unique new_string still reports the over-limit function', hookEditTouches],
     ['hook fails open when the file is not valid Python', hookInvalidPython],

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Sonar triage tool: pulls a PR's unresolved issues grouped by rule, keeps a per-repo
-// list of rules judged false positives, and marks one issue false positive in Sonar.
+// list of rules judged false positives, and marks one issue false positive or accepted in Sonar (`mark --as accept`).
 //
 //   node tools/sonar-triage.js fetch --pr <n> [--repo <path>]
 //   node tools/sonar-triage.js record-fp <rule> --reason "<text>" [--repo <path>]

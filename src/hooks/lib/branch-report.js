@@ -6,6 +6,12 @@
 // file:line token or a "None found, checked: a, b" line; findings as
 // `### F<n> CONFIRMED|PLAUSIBLE CRITICAL|IMPORTANT|ADVISORY`; and a last line
 // `BRANCH_GATE: PASS` or `BRANCH_GATE: FAIL`.
+//
+// `## Not read` must be present. It holds `None` (any form, including "None
+// found...") or one bullet per unread file; a bullet makes the verdict FAIL.
+// With opts.group, a `## Seams` section must also be present and hold at least
+// one seam line `path:NN -> path:NN` or a line `None found, checked: A, B`
+// naming two things; an empty or prose-only Seams section is a problem.
 
 const PASS = 'PASS';
 const FAIL = 'FAIL';
@@ -34,6 +40,9 @@ const ITEM_SPLIT = /[,;]/;
 const NOT_READ_HEADING = /^##\s+Not read\b/i;
 // None in any form the prompt or a reviewer writes: None, None., `None`, **None**, - None, None (every file read whole).
 const NONE_BODY = /^(?:[-*+]\s+)?[`*_]*none[`*_]*\.?(?:\s*\(.*\))?\.?$/i;
+// "None found, checked: ..." or any text starting "none found" is also empty.
+const NONE_FOUND_START = /^(?:[-*+]\s+)?[`*_]*none found\b/i;
+const SEAM_LINE = /[\w./\\-]+\.\w+:\d+(?:-\d+)?\s*(?:->|\u2192)\s*[\w./\\-]+\.\w+:\d+/;
 const SEAMS_HEADING = /^##\s+Seams\b(?!\s+deferred)/i;
 const FINDING_FULL = /^###\s+(F\d+)\s+(CONFIRMED|PLAUSIBLE)\s+(CRITICAL|IMPORTANT|ADVISORY)\b\s*(.*)$/;
 const BULLET = /^\s*[-*+]\s+/;
@@ -42,16 +51,23 @@ const MAX_NEAR_MISSES = 2;
 const MAX_NOT_READ_LISTED = 5;
 
 // Args:
+//   line: string, one report line.
+// Returns:
+//   number: the count of checked items on a "None found, checked: ..." line; 0 for any other line.
+function noneFoundItems(line) {
+    const m = NONE_FOUND.exec(line);
+    if (!m) return 0;
+    return m[1].split(ITEM_SPLIT).map(s => s.trim()).filter(s => s.length >= MIN_ITEM_LENGTH).length;
+}
+
+// Args:
 //   body: string[], the lines of one section, heading excluded.
 // Returns:
 //   string: KIND_EVIDENCE, KIND_NONE_FOUND or KIND_BAD.
 function sectionKind(body) {
     if (body.some(l => FILE_LINE.test(l.replace(URL_TOKEN, ' ')))) return KIND_EVIDENCE;
     for (const line of body) {
-        const m = NONE_FOUND.exec(line);
-        if (!m) continue;
-        const items = m[1].split(ITEM_SPLIT).map(s => s.trim()).filter(s => s.length >= MIN_ITEM_LENGTH);
-        if (items.length >= MIN_CHECKED_ITEMS) return KIND_NONE_FOUND;
+        if (noneFoundItems(line) >= MIN_CHECKED_ITEMS) return KIND_NONE_FOUND;
     }
     return KIND_BAD;
 }
@@ -116,7 +132,7 @@ function scanFindingsAndNotRead(lines) {
             }
         } else if (mode === MODE_FINDING) {
             bodyLines.push(line);
-        } else if (mode === MODE_NOT_READ && line.trim() && !TRAILER.test(line.trim()) && NONE_BODY.test(line.trim())) {
+        } else if (mode === MODE_NOT_READ && line.trim() && !TRAILER.test(line.trim()) && (NONE_BODY.test(line.trim()) || NONE_FOUND_START.test(line.trim()))) {
             notReadContent = true;
         } else if (mode === MODE_NOT_READ && BULLET.test(line)) {
             notReadContent = true;
@@ -128,6 +144,26 @@ function scanFindingsAndNotRead(lines) {
     }
     closeFinding();
     return { findings, notRead, notReadSeen, notReadContent, notReadUnparsed: notReadProse && notRead.length === 0 };
+}
+
+// Args:
+//   lines: string[], the whole report.
+// Returns:
+//   string[] | null: the lines of the first `## Seams` section, heading excluded; null when there is none.
+function seamsBody(lines) {
+    const start = lines.findIndex(l => SEAMS_HEADING.test(l));
+    if (start < 0) return null;
+    const body = [];
+    for (let i = start + 1; i < lines.length && !SECTION_END.test(lines[i]); i++) body.push(lines[i]);
+    return body;
+}
+
+// Args:
+//   body: string[], the lines of a Seams section.
+// Returns:
+//   boolean: true when a seam line or a valid none-found line is present.
+function seamsHasContent(body) {
+    return body.some(l => SEAM_LINE.test(l.replace(URL_TOKEN, ' ')) || noneFoundItems(l) >= MIN_CHECKED_ITEMS);
 }
 
 // Args:
@@ -205,8 +241,12 @@ function parseReport(text, opts) {
     const { findings, notRead, notReadSeen, notReadContent, notReadUnparsed } = scanFindingsAndNotRead(lines);
     if (!notReadSeen) problems.push('The report has no ## Not read section; write "None" when every assigned file was read.');
     else if (!notReadContent) problems.push('The ## Not read section is empty; write "None" or a bullet list of files.');
-    if (opts && opts.group && !lines.some(l => SEAMS_HEADING.test(l))) {
-        problems.push('A group-pass report has no ## Seams section.');
+    if (opts && opts.group) {
+        const seams = seamsBody(lines);
+        if (seams === null) problems.push('A group-pass report has no ## Seams section.');
+        else if (!seamsHasContent(seams)) {
+            problems.push('The ## Seams section has no "path:NN -> path:NN" line and no "None found, checked: A, B" line.');
+        }
     }
     if (notReadUnparsed) problems.push('the Not read section is neither None nor a bullet list of files');
     if (notRead.length > 0) {

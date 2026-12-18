@@ -178,7 +178,7 @@ try {
     const LIVE_ROWS = [
         ['deploy', true], ['uploaded to S3', true], ['goes live', true], ['production', true], ['staging', true],
         ['published', true], ['prod', true],
-        ['read s3://bucket/x', true], ['probe the dev pod', true], ['kubectl get pods', true], ['the dev dependency', false], ['olive oil', false], ['delivery', false], ['reproduce', false],
+        ['read s3://bucket/x', true], ['probe the dev pod', false], ['probe the cluster', true], ['kubectl get pods', true], ['step S3 lands', false], ['probe the parser', false], ['upload to s3://bucket', true], ['an S3 bucket', true], ['readiness probe', true], ['restart the cluster pods', true], ['the dev dependency', false], ['olive oil', false], ['delivery', false], ['reproduce', false],
     ];
     for (const [text, want] of LIVE_ROWS) {
         assert('needs-live pattern: ' + text, new RegExp(pre.NEEDS_LIVE_PATTERN.source, 'i').test(text), want);

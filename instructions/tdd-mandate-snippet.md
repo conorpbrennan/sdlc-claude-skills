@@ -18,11 +18,10 @@ works: commit the test alone first (it must add test code), then the
 implementation as the very next commit. That is also the way out of a
 `code_first` block.
 
-**A declared refactor** that tests already cover: end the message with
+**Declared refactor** (covered by tests): put this line in its own paragraph, last or before the
+`Co-Authored-By:`/`Signed-off-by:` trailers:
 `Refactor: pull a constant out; covered by tests/test_app.py::test_add`.
-Each ref must be a test file in HEAD, unchanged in this commit; `::name` must
-appear in HEAD's copy. With review on, the commit gets the full review, which runs the refs and
-FAILs a behaviour change. Works with `-m` and `-F file`, not `-m "$(cat <<EOF`.
+Each ref: a test file in HEAD, unchanged in the commit; `::name` must be in HEAD's copy. With review on, the full review runs the refs and FAILs a behaviour change. Works with `-m` and `-F file`, not `-m "$(cat <<EOF`.
 Off: `"declared_refactor": false` in `~/.claude/tdd-mandate.json`.
 
 **What is exempt.** Anything the review gate would not call code. The rule is

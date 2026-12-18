@@ -117,9 +117,18 @@ assert.strictEqual(keptWith('sp ace.py', 4), 1, 'textconv driver: finding kept')
 git(repo, 'config', '--unset', 'diff.conv.textconv');
 fs.unlinkSync(path.join(repo, '.gitattributes'));
 
+// Run from a subdirectory (a `setup` entry may `cd`): paths resolve against the repo toplevel.
+fs.mkdirSync(path.join(repo, 'subd'));
+const sub = spawnSync('node', [path.join(__dirname, 'ruff-staged-lines.js')], {
+  cwd: path.join(repo, 'subd'), encoding: 'utf8', input: JSON.stringify([at(4, abs('sp ace.py')), at(2, abs('old.py'))]),
+});
+assert.strictEqual(sub.status, 1, `subdirectory run keeps the staged finding (${sub.stdout} ${sub.stderr})`);
+assert.strictEqual(sub.stdout.trim(), 'sp ace.py:4:1: PT018 m', 'subdirectory run: only the staged finding, path from the toplevel');
+fs.rmdirSync(path.join(repo, 'subd'));
+
 // The example hygiene commands must pass odd staged names to ruff intact.
 // A fake ruff records one argument per line; STAGED_PY is newline-joined, as the hook sets it.
-const example = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.claude', 'hygiene-repos.json.example'), 'utf8'));
+const example = JSON.parse(fs.readFileSync(process.env.HYGIENE_EXAMPLE || path.join(__dirname, '..', '.claude', 'hygiene-repos.json.example'), 'utf8'));
 const exChecks = Object.values(example.repos)[0].checks;
 const binDir = path.join(tmp, 'bin');
 fs.mkdirSync(binDir);
@@ -147,7 +156,8 @@ assert.ok(!prepLines[0].includes("tr '\\n' ' '"), 'commit-prep STAGED_PY is not 
 const prepRepo = path.join(tmp, 'prep');
 fs.mkdirSync(prepRepo);
 git(prepRepo, 'init', '-q');
-const PREP_NAMES = ['sp ace.py', 'plain.py'];
+const PREP_NAMES = ['sp ace.py', 'plain.py', 'café.py', 'sub dir/m.py'];
+fs.mkdirSync(path.join(prepRepo, 'sub dir'));
 for (const n of PREP_NAMES) fs.writeFileSync(path.join(prepRepo, n), 'x = 1\n');
 git(prepRepo, 'add', '.');
 git(prepRepo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'com' + 'mit', '-q', '-m', 'base');
@@ -160,6 +170,43 @@ const prepRes = spawnSync('bash', ['-c', 'set -euo pipefail; ' + prepLines.join(
 const prepSeen = fs.existsSync(argLog) ? fs.readFileSync(argLog, 'utf8').split('\n') : [];
 assert.ok(PREP_NAMES.every((n) => prepSeen.includes(path.join(prepRepo, n))),
   `commit-prep STAGED_PY: each path reaches ruff whole (status ${prepRes.status}, saw ${JSON.stringify(prepSeen)}, ${prepRes.stderr})`);
+
+// STAGED_PY_PKGS has the hook's shape: '.' for a root file, no trailing comma.
+const prepEnv = { ...process.env, PATH: binDir + path.delimiter + process.env.PATH, ARG_LOG: argLog };
+const prepVars = (cwd) => spawnSync('bash', ['-c', 'set -euo pipefail; ' + prepLines.join('\n') + '\nprintf "%s|%s" "$STAGED_PY" "$STAGED_PY_PKGS"'], { cwd, encoding: 'utf8', env: prepEnv });
+const pv = prepVars(prepRepo);
+assert.strictEqual(pv.stdout.split('|')[1], '.,sub dir', `commit-prep STAGED_PY_PKGS matches the hook (${JSON.stringify(pv.stdout)} ${pv.stderr})`);
+// No .py change: the lines must not fail under set -e -o pipefail.
+const noPyRepo = path.join(tmp, 'nopy');
+fs.mkdirSync(noPyRepo);
+git(noPyRepo, 'init', '-q');
+fs.writeFileSync(path.join(noPyRepo, 'a.txt'), '1\n');
+git(noPyRepo, 'add', '.');
+git(noPyRepo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'com' + 'mit', '-q', '-m', 'base');
+fs.writeFileSync(path.join(noPyRepo, 'a.txt'), '2\n');
+const npv = prepVars(noPyRepo);
+assert.strictEqual(npv.status, 0, `commit-prep lines exit 0 with no .py change (${npv.stderr})`);
+assert.strictEqual(npv.stdout, '|', 'no .py change: both variables empty');
+
+// The pytest-cov example must pass names with a space or a quote to pytest intact.
+const pyRepo = path.join(tmp, 'pyrepo');
+const PY_DIRS = ['my dir', "q'uote"];
+for (const d of PY_DIRS) {
+  fs.mkdirSync(path.join(pyRepo, d), { recursive: true });
+  for (const f of ['m.py', 'test_m.py']) fs.writeFileSync(path.join(pyRepo, d, f), 'x = 1\n');
+}
+fs.writeFileSync(path.join(binDir, 'pytest'), '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a" >> "$ARG_LOG"; done\n', { mode: 0o755 });
+fs.rmSync(argLog, { force: true });
+const covCmd = exChecks.find((c) => c.name === 'pytest-cov').command;
+const covRes = spawnSync('bash', ['-c', 'set -euo pipefail; ' + covCmd], {
+  cwd: pyRepo, encoding: 'utf8',
+  env: { ...process.env, PATH: binDir + path.delimiter + process.env.PATH, ARG_LOG: argLog,
+    STAGED_PY: PY_DIRS.map((d) => path.join(pyRepo, d, 'm.py')).join('\n'), STAGED_PY_PKGS: PY_DIRS.join(',') },
+});
+const covSeen = fs.existsSync(argLog) ? fs.readFileSync(argLog, 'utf8').split('\n') : [];
+const covWant = [...PY_DIRS.map((d) => path.join(pyRepo, d, 'test_m.py')), ...PY_DIRS.map((d) => '--cov=' + d)];
+assert.ok(covWant.every((a) => covSeen.includes(a)), `pytest-cov: odd names reach pytest intact (status ${covRes.status}, saw ${JSON.stringify(covSeen)}, ${covRes.stderr})`);
+assert.strictEqual(covRes.status, 0, `pytest-cov: exits 0 (${covRes.stderr})`);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('PASS: ruff-staged-lines keeps findings on staged lines for any file name');

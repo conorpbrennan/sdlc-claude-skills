@@ -135,9 +135,9 @@ const STEP_IDS = ['session-instructions', 'main-model', 'cache-ttl', 'marketplac
 // switched by session-instructions. The limit 15 is the default maxComplexity;
 // the config value is not read here.
 const CODE_SHAPE_BLOCK = [
-    'Code shape: every function stays under 15 complexity.',
+    'Code shape: every function stays at most 15 complexity.',
     'Split by named intent, not by line count.',
-    'When a function is near the limit (score 12 or more), extract a helper before adding a branch.',
+    'When a function is near the limit (score 12 or more), pin it with a passing test, extract a helper, then add the branch.',
     'When the post-edit-complexity step is on, a hook reports functions over the limit after each save.',
 ].join('\n');
 const STDERR_PREFIX = 'session-start-instructions: ';

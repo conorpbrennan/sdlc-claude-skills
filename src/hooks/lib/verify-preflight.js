@@ -14,7 +14,15 @@ const KIND_MISSING_PATH = 'missing-path';
 const KIND_NEEDS_LIVE = 'needs-live';
 const DEFERRED_HEADING = '## Deferred';
 const STATUS_UNTRACKED = '??';
-const NEEDS_LIVE_PATTERN = /\b(deploy(ed|ment)?|upload(ed)?|live|production|prod|staging|publish(ed)?|s3|probe(d|s)?|kubectl|pods?)\b/i;
+const NEEDS_LIVE_PATTERN = new RegExp([
+    '\\b(deploy(ed|ment)?|upload(ed)?|live|production|prod|staging|publish(ed)?|kubectl)\\b',
+    '\\bs3://',
+    '\\bs3 buckets?\\b',
+    '\\b(liveness|readiness) probe\\b',
+    '\\bprobe the (cluster|service|endpoint)\\b',
+    '\\b(cluster|k8s)\\b(\\W+\\w+){0,3}\\W+pods\\b',
+    '\\bpods\\W+(\\w+\\W+){0,3}(in|on|of) the (cluster|k8s)\\b',
+].join('|'), 'i');
 const CRITERION_LINE = /^\d+\.\s+(.+)$/;
 const BACKTICKED = /`([^`\n]+)`/g;
 const HAS_EXTENSION = /\.[a-z][a-z0-9]{0,4}$/;
@@ -57,7 +65,9 @@ function trackedInHead(root) {
 //   in HEAD nor on disk (a token without `/` counts as tracked when any
 //   tracked path has that basename), once per distinct token per criterion,
 //   `needs-live` (detail is the matched word) for a
-//   criterion that mentions a deploy, upload or live system. Throws Error when
+//   criterion that mentions a deploy, upload or live system (s3:// or an S3 bucket,
+//   a liveness or readiness probe, pods near a cluster word; a bare `S3` step id
+//   or `probe the parser` does not match). Throws Error when
 //   git cannot be read, so a caller fails closed.
 function preflight({ root, criteria }) {
     const tracked = trackedInHead(root);

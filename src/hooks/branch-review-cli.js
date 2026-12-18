@@ -2,7 +2,7 @@
 // CLI over the branch-review libraries, run by the branch-review skill.
 //
 //   node branch-review-cli.js plan [--repo <path>]
-//   node branch-review-cli.js check-report <file>
+//   node branch-review-cli.js check-report <file> [--group]
 //   node branch-review-cli.js known <report>...
 //   node branch-review-cli.js enable [--mode advisory|enforce] [--repo <path>]
 //   node branch-review-cli.js disable [--repo <path>]
@@ -11,7 +11,8 @@
 // Prints one JSON line. `plan` reads the repo and prints what the reviewer needs
 // (base, changed files, cap, groups of at most passLines changed lines, marker path and the recipe that writes the
 // marker); on any failure it prints { ok: false, error } and exits 1.
-// `check-report` prints the parsed verdict and exits 0 on PASS, 1 on FAIL. A
+// `check-report` prints the parsed verdict and exits 0 on PASS, 1 on FAIL;
+// `--group` (check-report only, a usage error elsewhere) also requires a `## Seams` section with content. A
 // usage error or an unreadable report file exits 2. Neither subcommand writes.
 // `enable` and `disable` list and unlist the repo in the branch-review repos config
 // through the branch-repos-write lib (the only writer); `status` reads and prints
@@ -36,7 +37,7 @@ const CMD_CHECK = 'check-report';
 const CMD_KNOWN = 'known';
 const FLAG_GROUP = '--group';
 const NOTHING_LISTED = 'none';
-const DROPPED_NOTE = 'Open CONFIRMED CRITICAL findings are not listed; re-report any still present.';
+const DROPPED_HEADING = 'Open CRITICAL findings to re-check:';
 const STATUS_CONFIRMED = 'CONFIRMED';
 const SEVERITY_CRITICAL = 'CRITICAL';
 const CMD_ENABLE = 'enable';
@@ -62,7 +63,7 @@ const VERDICT_PASS = 'PASS';
 const EXIT_OK = 0;
 const EXIT_FAIL = 1;
 const EXIT_USAGE = 2;
-const USAGE = 'usage: branch-review-cli.js plan [--repo <path>] | check-report <file> | known <report>...'
+const USAGE = 'usage: branch-review-cli.js plan [--repo <path>] | check-report <file> [--group] | known <report>...'
     + ' | enable [--mode advisory|enforce] [--repo <path>] | disable [--repo <path>] | status [--repo <path>]';
 
 // Args: argv - the arguments after the script name.
@@ -189,16 +190,17 @@ function checkReport(positional, group) {
 // Args: positional - one or more report paths after `known`.
 // Returns: the exit code; prints one markdown line per finding,
 // `- F<n> <STATUS> <SEVERITY> <title> (<evidence>)`, de-duplicated on title and
-// evidence, or on status and evidence, across the reports. CONFIRMED CRITICAL findings are never listed:
-// a reviewer must re-report them while they are open. Reads only. No path, or an unreadable one, exits 2.
+// evidence, or on status and evidence, across the reports. CONFIRMED CRITICAL findings are not mixed in: they follow under
+// `Open CRITICAL findings to re-check:` so the next reviewer re-checks them. Reads only. No path, or an unreadable one, exits 2.
 function known(positional) {
     if (positional.length === 0) {
         console.error(USAGE);
         return EXIT_USAGE;
     }
     const seen = new Set();
+    const seenCritical = new Set();
     const lines = [];
-    let dropped = false;
+    const dropped = [];
     for (const file of positional) {
         let text;
         try {
@@ -208,19 +210,21 @@ function known(positional) {
             return EXIT_USAGE;
         }
         for (const f of parseReport(text).findings) {
+            const key = f.title + '\n' + f.evidence;
+            const line = '- ' + f.id + ' ' + f.status + ' ' + f.severity + ' ' + f.title + (f.evidence === null ? '' : ' (' + f.evidence + ')');
             if (f.status === STATUS_CONFIRMED && f.severity === SEVERITY_CRITICAL) {
-                dropped = true;
+                if (!seenCritical.has(key)) dropped.push(line);
+                seenCritical.add(key);
                 continue;
             }
-            const key = f.title + '\n' + f.evidence;
             const sameFix = f.status + '\n' + f.severity + '\n' + f.evidence;
             if (seen.has(key) || (f.evidence !== null && seen.has(sameFix))) continue;
             seen.add(key);
             if (f.evidence !== null) seen.add(sameFix);
-            lines.push('- ' + f.id + ' ' + f.status + ' ' + f.severity + ' ' + f.title + (f.evidence === null ? '' : ' (' + f.evidence + ')'));
+            lines.push(line);
         }
     }
-    console.log((lines.length > 0 ? lines : [NOTHING_LISTED]).concat(dropped ? [DROPPED_NOTE] : []).join('\n'));
+    console.log((lines.length > 0 ? lines : [NOTHING_LISTED]).concat(dropped.length > 0 ? [DROPPED_HEADING, ...dropped] : []).join('\n'));
     return EXIT_OK;
 }
 
@@ -329,6 +333,10 @@ function main(argv) {
     const parsed = parseArgs(argv.filter(a => a !== FLAG_GROUP));
     const { flags, positional, error } = parsed;
     const sub = parsed.cmd;
+    if (argv.includes(FLAG_GROUP) && sub !== CMD_CHECK) {
+        console.error(FLAG_GROUP + ' applies to ' + CMD_CHECK + ' only');
+        return EXIT_USAGE;
+    }
     const repoCommands = { [CMD_ENABLE]: enable, [CMD_DISABLE]: disable, [CMD_STATUS]: status };
     if (Object.prototype.hasOwnProperty.call(repoCommands, sub)) {
         const bad = repoCommandError(parsed);
