@@ -55,7 +55,7 @@ console.log('\nreviewer-prompt.md: a report built from its headings parses:');
 {
     const titles = prompt.split('\n').filter(l => /^## Q\d/.test(l));
     const body = titles.map(t => t + '\nsrc/a.js:10 reads the field src/b.js:22 writes.\n').join('\n');
-    const report = body + '\n### F1 CONFIRMED ADVISORY Help text drifts\nsrc/a.js:3 and src/b.js:9.\n\n' + PASS_TRAILER + '\n';
+    const report = body + '\n### F1 CONFIRMED ADVISORY Help text drifts\nsrc/a.js:3 and src/b.js:9.\n\n## Not read\nNone\n\n' + PASS_TRAILER + '\n';
     const res = parseReport(report);
     ok('sample report passes parseReport', res.verdict === 'PASS', JSON.stringify(res.problems));
     ok('the same report without a trailer fails', parseReport(report.replace(PASS_TRAILER, '')).verdict !== 'PASS');

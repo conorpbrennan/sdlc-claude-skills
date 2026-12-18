@@ -138,5 +138,28 @@ for (const name of ['ruff-sonar-class', 'ruff-check', 'ruff-format']) {
   assert.strictEqual(res.status, 0, `${name}: exits 0 (${res.stderr})`);
 }
 
+// /sdlc:commit-prep exports STAGED_PY too. It must have the hook's shape: one path per line.
+// Build it from the two lines in commit-prep.md and run the example ruff-check with the fake ruff.
+const prepPath = process.env.COMMIT_PREP_MD || path.join(__dirname, '..', 'commands', 'commit-prep.md');
+const prepLines = fs.readFileSync(prepPath, 'utf8').split('\n').filter((l) => /^STAGED_PY(_PKGS)?=/.test(l));
+assert.strictEqual(prepLines.length, 2, 'commit-prep.md holds the STAGED_PY and STAGED_PY_PKGS lines');
+assert.ok(!prepLines[0].includes("tr '\\n' ' '"), 'commit-prep STAGED_PY is not space-joined');
+const prepRepo = path.join(tmp, 'prep');
+fs.mkdirSync(prepRepo);
+git(prepRepo, 'init', '-q');
+const PREP_NAMES = ['sp ace.py', 'plain.py'];
+for (const n of PREP_NAMES) fs.writeFileSync(path.join(prepRepo, n), 'x = 1\n');
+git(prepRepo, 'add', '.');
+git(prepRepo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'com' + 'mit', '-q', '-m', 'base');
+for (const n of PREP_NAMES) fs.writeFileSync(path.join(prepRepo, n), 'x = 2\n');
+fs.rmSync(argLog, { force: true });
+const prepCheck = exChecks.find((c) => c.name === 'ruff-check').command.replace('/path/to/sdlc-claude-skills/tools', __dirname);
+const prepRes = spawnSync('bash', ['-c', 'set -euo pipefail; ' + prepLines.join('\n') + '\n' + prepCheck], {
+  cwd: prepRepo, encoding: 'utf8', env: { ...process.env, PATH: binDir + path.delimiter + process.env.PATH, ARG_LOG: argLog },
+});
+const prepSeen = fs.existsSync(argLog) ? fs.readFileSync(argLog, 'utf8').split('\n') : [];
+assert.ok(PREP_NAMES.every((n) => prepSeen.includes(path.join(prepRepo, n))),
+  `commit-prep STAGED_PY: each path reaches ruff whole (status ${prepRes.status}, saw ${JSON.stringify(prepSeen)}, ${prepRes.stderr})`);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('PASS: ruff-staged-lines keeps findings on staged lines for any file name');

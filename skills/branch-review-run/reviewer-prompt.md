@@ -140,7 +140,8 @@ You have no write tool. Write the report with Bash, for example
 `cat > <report path> <<'EOF'` ... `EOF`. `<report path>` is the only file you
 may write; the no-edits rule still holds for the repository. Then run
 `node <plugin>/src/hooks/branch-review-cli.js check-report <report path>`
-yourself. Fix any problem it lists and rerun until it exits 0. End your reply
+yourself (on a group pass add `--group`, which requires `## Seams`). Every report needs a
+`## Not read` section; write `None` when you read every assigned file. Fix any problem it lists and rerun until it exits 0. End your reply
 with the command's verdict.
 
 ## Trailer

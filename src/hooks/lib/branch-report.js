@@ -32,7 +32,9 @@ const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S*/gi;
 const NONE_FOUND = /^\s*(?:[-*+]\s+)?none found, checked:(.*)$/i;
 const ITEM_SPLIT = /[,;]/;
 const NOT_READ_HEADING = /^##\s+Not read\b/i;
-const NONE_BODY = /^none\.?$/i;
+// None in any form the prompt or a reviewer writes: None, None., `None`, **None**, - None, None (every file read whole).
+const NONE_BODY = /^(?:[-*+]\s+)?[`*_]*none[`*_]*\.?(?:\s*\(.*\))?\.?$/i;
+const SEAMS_HEADING = /^##\s+Seams\b(?!\s+deferred)/i;
 const FINDING_FULL = /^###\s+(F\d+)\s+(CONFIRMED|PLAUSIBLE)\s+(CRITICAL|IMPORTANT|ADVISORY)\b\s*(.*)$/;
 const BULLET = /^\s*[-*+]\s+/;
 const NEAR_MISS = /\b[\w./-]+:\d+\b|\(\d+\)|\blines? \d+(?:-\d+)?\b/g;
@@ -91,6 +93,8 @@ function scanFindingsAndNotRead(lines) {
     const findings = [];
     const notRead = [];
     let notReadProse = false;
+    let notReadSeen = false;
+    let notReadContent = false;
     let mode = null;
     let bodyLines = [];
     const closeFinding = () => {
@@ -108,27 +112,33 @@ function scanFindingsAndNotRead(lines) {
                 mode = MODE_FINDING;
             } else {
                 mode = NOT_READ_HEADING.test(line) ? MODE_NOT_READ : null;
+                if (mode === MODE_NOT_READ) notReadSeen = true;
             }
         } else if (mode === MODE_FINDING) {
             bodyLines.push(line);
+        } else if (mode === MODE_NOT_READ && line.trim() && !TRAILER.test(line.trim()) && NONE_BODY.test(line.trim())) {
+            notReadContent = true;
         } else if (mode === MODE_NOT_READ && BULLET.test(line)) {
+            notReadContent = true;
             notRead.push(line.replace(BULLET, '').trim().replace(/^`|`$/g, ''));
-        } else if (mode === MODE_NOT_READ && line.trim() && !NONE_BODY.test(line.trim()) && !TRAILER.test(line.trim())) {
+        } else if (mode === MODE_NOT_READ && line.trim() && !TRAILER.test(line.trim())) {
+            notReadContent = true;
             notReadProse = true;
         }
     }
     closeFinding();
-    return { findings, notRead, notReadUnparsed: notReadProse && notRead.length === 0 };
+    return { findings, notRead, notReadSeen, notReadContent, notReadUnparsed: notReadProse && notRead.length === 0 };
 }
 
 // Args:
 //   text: any; a non-string is read as empty.
+//   opts: { group: boolean }, optional; group is true for a group pass, which must have a `## Seams` section.
 // Returns:
 //   { verdict: string, sections: Array<{ n: number, ok: boolean, kind: string }>,
 //     confirmed: number, plausible: number, blocking: number, problems: string[],
 //     findings: Array<{ id, status, severity, title, evidence }>, notRead: string[] }
 //   Never throws. `sections` always has seven entries, n 1 to 7.
-function parseReport(text) {
+function parseReport(text, opts) {
     const lines = (typeof text === 'string' ? text : '').split(/\r?\n/);
     const problems = [];
 
@@ -192,7 +202,12 @@ function parseReport(text) {
         problems.push(blocking + ' CONFIRMED CRITICAL finding(s) block the branch.');
     }
 
-    const { findings, notRead, notReadUnparsed } = scanFindingsAndNotRead(lines);
+    const { findings, notRead, notReadSeen, notReadContent, notReadUnparsed } = scanFindingsAndNotRead(lines);
+    if (!notReadSeen) problems.push('The report has no ## Not read section; write "None" when every assigned file was read.');
+    else if (!notReadContent) problems.push('The ## Not read section is empty; write "None" or a bullet list of files.');
+    if (opts && opts.group && !lines.some(l => SEAMS_HEADING.test(l))) {
+        problems.push('A group-pass report has no ## Seams section.');
+    }
     if (notReadUnparsed) problems.push('the Not read section is neither None nor a bullet list of files');
     if (notRead.length > 0) {
         problems.push(notRead.length + (notRead.length === 1 ? ' changed file was' : ' changed files were') + ' not read: ' + notRead.slice(0, MAX_NOT_READ_LISTED).join(', '));

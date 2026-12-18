@@ -234,7 +234,7 @@ console.log('recipe:');
 function report(trailer) {
     const out = [];
     for (let n = 1; n <= SECTION_COUNT; n++) out.push('## Q' + n + ' question', EVIDENCE, '');
-    out.push(trailer);
+    out.push('## Not read', 'None', trailer);
     return out.join('\n');
 }
 const reportFile = (name, text) => {
@@ -248,11 +248,18 @@ const reportRows = [
     ['passing report', reportFile('pass.md', report('BRANCH_GATE: PASS')), EXIT_OK, 'PASS'],
     ['failing report', reportFile('fail.md', report('BRANCH_GATE: FAIL')), EXIT_FAIL, 'FAIL'],
     ['missing file', path.join(SCRATCH, 'no-such.md'), EXIT_USAGE, undefined],
+    ['no Not read section', reportFile('no-nr.md', report('BRANCH_GATE: PASS').replace('## Not read\nNone\n', '')), EXIT_FAIL, 'FAIL'],
 ];
 for (const [name, file, wantStatus, wantVerdict] of reportRows) {
     const res = run([CHECK, file], SCRATCH, null);
     assert(name + ' (exit, verdict)', [res.status, res.json ? res.json.verdict : undefined], [wantStatus, wantVerdict]);
 }
+
+const seamsFile = reportFile('seams.md', report('BRANCH_GATE: PASS').replace('## Not read', '## Seams\nsrc/a.js:3 calls src/b.js:9\n## Not read'));
+assert('--group before the path fails a report with no Seams',
+    run([CHECK, '--group', reportFile('noseams.md', report('BRANCH_GATE: PASS'))], SCRATCH, null).status, EXIT_FAIL);
+assert('--group after the path passes a report with Seams', run([CHECK, seamsFile, '--group'], SCRATCH, null).status, EXIT_OK);
+assert('without --group Seams is not required', run([CHECK, reportFile('noseams2.md', report('BRANCH_GATE: PASS'))], SCRATCH, null).status, EXIT_OK);
 
 // known: one line per finding across reports, de-duplicated on title and evidence.
 const findingBlock = (id, title, ev) => '### F' + id + ' CONFIRMED IMPORTANT ' + title + '\nSee ' + ev + ' here.\n';
@@ -265,9 +272,19 @@ assert('known prints one line per finding across two reports, de-duplicated',
 const critBlock = '### F1 CONFIRMED CRITICAL Open hole\nSee src/z.js:1 here.\n### F2 PLAUSIBLE ADVISORY No evidence\nNothing.\n';
 const knownC = reportFile('known-c.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', critBlock + findingBlock(3, 'Slow loop', 'src/a.js:12') + 'BRANCH_GATE: FAIL'));
 const knownCRes = run(['known', knownC], SCRATCH, null);
-assert('known omits CONFIRMED CRITICAL and prints no (null)',
+assert('known omits CONFIRMED CRITICAL, prints no (null) and names the drop',
     [knownCRes.status, knownCRes.stdout.trim().split('\n')],
-    [EXIT_OK, ['- F2 PLAUSIBLE ADVISORY No evidence', '- F3 CONFIRMED IMPORTANT Slow loop (src/a.js:12)']]);
+    [EXIT_OK, ['- F2 PLAUSIBLE ADVISORY No evidence', '- F3 CONFIRMED IMPORTANT Slow loop (src/a.js:12)', 'Open CONFIRMED CRITICAL findings are not listed; re-report any still present.']]);
+const critOnly = reportFile('known-crit.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', critBlock.split('### F2')[0] + 'BRANCH_GATE: FAIL'));
+assert('known prints none plus the dropped-CRITICAL note when only CRITICAL remain',
+    run(['known', critOnly], SCRATCH, null).stdout.trim().split('\n'),
+    ['none', 'Open CONFIRMED CRITICAL findings are not listed; re-report any still present.']);
+assert('known prints the dropped note after listed findings too', knownCRes.stdout.trim().split('\n').pop(),
+    'Open CONFIRMED CRITICAL findings are not listed; re-report any still present.');
+const cleanRep = reportFile('known-clean.md', report('BRANCH_GATE: PASS'));
+assert('known prints just none when nothing was found', run(['known', cleanRep], SCRATCH, null).stdout.trim(), 'none');
+const dupFix = reportFile('known-dup.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', findingBlock(1, 'Title one', 'src/a.js:12') + findingBlock(2, 'Title two', 'src/a.js:12') + 'BRANCH_GATE: FAIL'));
+assert('known de-duplicates the same fix under two titles', run(['known', dupFix], SCRATCH, null).stdout.trim().split('\n').length, 1);
 assert('known on a missing file exits 2', run(['known', path.join(SCRATCH, 'no-such.md')], SCRATCH, null).status, EXIT_USAGE);
 
 // Args: file - a path. Returns: string | null, the file's text or null when missing.

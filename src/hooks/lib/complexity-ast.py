@@ -37,6 +37,8 @@ RAISES_NAME = "raises"
 PYTEST_NAME = "pytest"
 SELF_NAME = "self"
 FUNCTION_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef)
+# ast.Match exists only on Python 3.10 and later; None skips match scoring.
+MATCH_TYPE = getattr(ast, "Match", None)
 LOOP_TYPES = (ast.For, ast.AsyncFor, ast.While)
 WITH_TYPES = (ast.With, ast.AsyncWith)
 TRY_TYPES = tuple(t for t in (getattr(ast, "Try", None), getattr(ast, "TryStar", None)) if t)
@@ -235,7 +237,7 @@ def score_node(node, level, fn_name):
         return score_bool(node, None, fn_name)
     if isinstance(node, ast.Call):
         return score_call(node, level, fn_name)
-    if isinstance(node, ast.Match):
+    if MATCH_TYPE is not None and isinstance(node, MATCH_TYPE):
         return score_match(node, level, fn_name)
     if isinstance(node, FUNCTION_TYPES + (ast.Lambda,)):
         return children_score(node, level + 1, fn_name)

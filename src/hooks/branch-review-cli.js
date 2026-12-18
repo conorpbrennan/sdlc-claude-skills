@@ -34,6 +34,9 @@ const { RECIPE_TAG, readBranch, resolveBase, numstat, groupByLines, markerRecipe
 const CMD_PLAN = 'plan';
 const CMD_CHECK = 'check-report';
 const CMD_KNOWN = 'known';
+const FLAG_GROUP = '--group';
+const NOTHING_LISTED = 'none';
+const DROPPED_NOTE = 'Open CONFIRMED CRITICAL findings are not listed; re-report any still present.';
 const STATUS_CONFIRMED = 'CONFIRMED';
 const SEVERITY_CRITICAL = 'CRITICAL';
 const CMD_ENABLE = 'enable';
@@ -164,8 +167,9 @@ function plan(flags) {
 }
 
 // Args: positional - the non-flag arguments after `check-report`.
+//   group - boolean, true for a group pass (`--group`), which must have a `## Seams` section.
 // Returns: the exit code; prints the parsed report.
-function checkReport(positional) {
+function checkReport(positional, group) {
     if (positional.length !== 1) {
         console.error(USAGE);
         return EXIT_USAGE;
@@ -177,7 +181,7 @@ function checkReport(positional) {
         console.error('could not read ' + positional[0] + ': ' + String((e && e.message) || e).split('\n')[0]);
         return EXIT_USAGE;
     }
-    const res = parseReport(text);
+    const res = parseReport(text, { group });
     console.log(JSON.stringify(res));
     return res.verdict === VERDICT_PASS ? EXIT_OK : EXIT_FAIL;
 }
@@ -185,7 +189,7 @@ function checkReport(positional) {
 // Args: positional - one or more report paths after `known`.
 // Returns: the exit code; prints one markdown line per finding,
 // `- F<n> <STATUS> <SEVERITY> <title> (<evidence>)`, de-duplicated on title and
-// evidence across the reports. CONFIRMED CRITICAL findings are never listed:
+// evidence, or on status and evidence, across the reports. CONFIRMED CRITICAL findings are never listed:
 // a reviewer must re-report them while they are open. Reads only. No path, or an unreadable one, exits 2.
 function known(positional) {
     if (positional.length === 0) {
@@ -194,6 +198,7 @@ function known(positional) {
     }
     const seen = new Set();
     const lines = [];
+    let dropped = false;
     for (const file of positional) {
         let text;
         try {
@@ -203,14 +208,19 @@ function known(positional) {
             return EXIT_USAGE;
         }
         for (const f of parseReport(text).findings) {
-            if (f.status === STATUS_CONFIRMED && f.severity === SEVERITY_CRITICAL) continue;
+            if (f.status === STATUS_CONFIRMED && f.severity === SEVERITY_CRITICAL) {
+                dropped = true;
+                continue;
+            }
             const key = f.title + '\n' + f.evidence;
-            if (seen.has(key)) continue;
+            const sameFix = f.status + '\n' + f.severity + '\n' + f.evidence;
+            if (seen.has(key) || (f.evidence !== null && seen.has(sameFix))) continue;
             seen.add(key);
+            if (f.evidence !== null) seen.add(sameFix);
             lines.push('- ' + f.id + ' ' + f.status + ' ' + f.severity + ' ' + f.title + (f.evidence === null ? '' : ' (' + f.evidence + ')'));
         }
     }
-    if (lines.length > 0) console.log(lines.join('\n'));
+    console.log((lines.length > 0 ? lines : [NOTHING_LISTED]).concat(dropped ? [DROPPED_NOTE] : []).join('\n'));
     return EXIT_OK;
 }
 
@@ -315,7 +325,8 @@ function status(flags) {
 
 // Args: argv - the arguments after the script name. Returns: the exit code.
 function main(argv) {
-    const parsed = parseArgs(argv);
+    // --group is a switch with no value; parseArgs would take the report path as its value.
+    const parsed = parseArgs(argv.filter(a => a !== FLAG_GROUP));
     const { flags, positional, error } = parsed;
     const sub = parsed.cmd;
     const repoCommands = { [CMD_ENABLE]: enable, [CMD_DISABLE]: disable, [CMD_STATUS]: status };
@@ -334,7 +345,7 @@ function main(argv) {
         console.error(error || USAGE);
         return EXIT_USAGE;
     }
-    if (sub === CMD_CHECK) return checkReport(positional);
+    if (sub === CMD_CHECK) return checkReport(positional, argv.includes(FLAG_GROUP));
     const res = plan(flags);
     console.log(JSON.stringify(res));
     return res.ok ? EXIT_OK : EXIT_FAIL;

@@ -67,6 +67,9 @@ and never put it in a sub-agent brief.
      --yes` for each issue the owner agrees to close as a false positive, or
      `--as accept` for a `VALID-COSMETIC` issue the owner agrees to accept.
      `--comment` is optional. It changes the issue in Sonar.
+     Re-running a `mark --comment` that already fully worked posts the comment
+     again and then exits 1 (Sonar rejects a second transition), so after an
+     exit 1 on a re-run, check the issue in Sonar first.
 
    Never pass `--yes` before the owner has said yes to that issue.
 8. `REAL` findings: the fixes go through the normal implementer path, one

@@ -16,7 +16,9 @@
 // Authorization header. It is never printed, logged or put in a URL.
 // `mark --comment` posts the comment, then the transition, so a failed step is retried with the
 // same command. If the comment lands and the transition fails, the retry posts the comment again:
-// a duplicate comment is accepted.
+// a duplicate comment is accepted. Re-running a `mark --comment` that already fully worked posts
+// the comment again and then exits 1 (Sonar rejects a second transition), so after an exit 1 on a
+// re-run, check the issue in Sonar first.
 'use strict';
 
 const fs = require('fs');
@@ -296,7 +298,7 @@ async function cmdMark(argv) {
     const comment = (flags[FLAG_COMMENT] || '').trim();
     if (FLAG_COMMENT in flags && !comment) throw new UsageError(`${FLAG_COMMENT} must not be empty`);
     if (!flags[FLAG_YES]) {
-        const plan = `POST ${PATH_TRANSITION} issue=${positional[0]} transition=${transition}` + (comment ? `; POST ${PATH_COMMENT} issue=${positional[0]} text=<${comment.length} chars>` : '');
+        const plan = (comment ? `POST ${PATH_COMMENT} issue=${positional[0]} text=<${comment.length} chars>; ` : '') + `POST ${PATH_TRANSITION} issue=${positional[0]} transition=${transition}`;
         throw new UsageError(`mark writes to Sonar; it would send: ${plan}. Pass ${FLAG_YES} once the owner has agreed`);
     }
     const settings = loadSettings(flags[FLAG_REPO] || process.cwd(), false);

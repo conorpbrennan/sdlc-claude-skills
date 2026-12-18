@@ -52,10 +52,12 @@ file. The reviewer criteria file is `<plugin>/agents/code-reviewer.md`.
      no files and is skipped.
    - `<known findings>`: in the first round it is "none". In a later round run
      `node <plugin>/src/hooks/branch-review-cli.js known <every report of the
-     last round>` and paste its output. It leaves out CONFIRMED CRITICAL findings, so a reviewer re-reports any that are still open. Never fill it in the first round.
+     last round>` and paste its output. It leaves out CONFIRMED CRITICAL findings (and says so), so a reviewer re-reports any that are still open. It prints `none` when nothing is listed. Never fill it in the first round.
 3. Check. The reviewer wrote its report to `<report path>` and already ran
    `check-report` on it. You rerun it as the verdict. Run
-   `node <plugin>/src/hooks/branch-review-cli.js check-report <report path>`. The
+   `node <plugin>/src/hooks/branch-review-cli.js check-report <report path>`; add
+   `--group` for a group pass, so a report with no `## Seams` section fails. Every
+   report needs a `## Not read` section ("None" when empty). The
    verdict is that command's exit code, not the report's own trailer. A report
    with no valid trailer is FAIL. A FAIL whose `notRead` list is not empty
    (the `## Not read` section, files the reviewer was assigned and did not

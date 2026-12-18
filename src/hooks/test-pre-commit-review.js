@@ -318,6 +318,19 @@ function unstageFiles(files) {
 }
 const PRE_STAGED = snapshotStaged();
 unstageFiles(PRE_STAGED);
+// Unstaging leaves the caller's own edits in the working tree, and the hook's
+// coverage-drift check reads those as "files the index does not hold", so any
+// suite run with work in progress failed the Gate 3c approvals. This suite
+// is about the dummy file it stages, not the caller's work: hide the tracked
+// edits from `git status` for the run. The flag lives in the index, which is
+// restored from INDEX_COPY on exit. The files the drift cases edit themselves
+// are left visible.
+const DRIFT_CASE_FILES = ['tools/analyze-review-timing.py', 'src/hooks/test-commit-command.js',
+    'src/hooks/lib/plugin-names.js'];
+for (const f of PRE_STAGED.filter(p => !DRIFT_CASE_FILES.includes(p))) {
+    try { execFileSync('git', ['update-index', '--assume-unchanged', '--', f], { cwd: REPO_ROOT, stdio: 'pipe' }); }
+    catch (e) { /* new in the index: untracked after the unstage, nothing to hide */ }
+}
 
 // =========================================================================
 // Suite 1: Classifier unit tests (exported from pre-commit-review.js)
@@ -1982,6 +1995,24 @@ try {
         }
     }
     fs.rmSync(cfgOff, { force: true });
+
+    // A retry after a `no_tests` block, same staged diff, now with a Refactor trailer:
+    // the verdict depends on the message, so the 30 s repeat-block must not answer it.
+    {
+        const dir = buildRepo(HEAD_WITH_TEST);
+        try {
+            fs.writeFileSync(path.join(dir, 'msg.txt'), 'refactor app\n', 'utf-8');
+            r = runMandate({}, { ...FILE_CMD, cwd: dir });
+            assert('retry setup: first run blocks no_tests', tddBlocked(r), true);
+            fs.writeFileSync(path.join(dir, 'msg.txt'), declare('tests/test_app.py'), 'utf-8');
+            r = runMandate({}, { ...FILE_CMD, cwd: dir });
+            const text = JSON.stringify(r);
+            assert('retry with a Refactor trailer: not the repeat-block', text.includes('Same diff blocked'), false);
+            assert('retry with a Refactor trailer: full review asked', text.includes('declares a refactor'), true);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
 
     // A relative -F path is read from the shell's directory, as git reads it.
     for (const [name, subMsg, rootMsg, wantFull, expectText] of [

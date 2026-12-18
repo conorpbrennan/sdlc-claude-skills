@@ -772,6 +772,7 @@ console.log('\nCODE_SHAPE: the opt-in code-shape block:');
     assert('code shape block absent for a repo not in hygiene-repos.json', notOpted.includes(SHAPE_HEAD), false);
     const lines = shapeBlock(on);
     assert('code shape block is 5 lines or fewer', lines.length > 0 && lines.length <= 5, true);
+    assert('code shape block names the post-edit-complexity step', /post-edit-complexity step is on/.test(lines.join('\n')), true);
     assert('S11c block does not carry the six test-writing lines', SIX.some((l) => lines.join('\n').includes(l)), false);
     assert('existing session-start output is byte-identical with the new step off', off === notOpted && off.length > 0, true);
 }

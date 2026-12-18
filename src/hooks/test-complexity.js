@@ -450,7 +450,18 @@ function sixLines() {
     return SIX_TEST_LINES.every((l) => impl.includes(l) && rev.includes(l));
 }
 
+// Runs the scorer with ast.Match deleted, as on Python older than 3.10.
+function scorerWithoutMatch() {
+    const code = 'import ast, runpy, sys; del ast.Match; sys.argv = ["x", sys.argv[1]]; '
+        + 'runpy.run_path(sys.argv[0] if False else ' + JSON.stringify(path.join(__dirname, 'lib', 'complexity-ast.py')) + ', run_name="__main__")';
+    const f = write('nomatch.py', 'def f(a):\n    if a:\n        return 1\n    return 0\n');
+    const r = spawnSync('python3', ['-c', code, f], { encoding: 'utf8' });
+    const o = JSON.parse(r.stdout);
+    return !o.error && scoreOf(o, 'f') === 1;
+}
+
 const checks = [
+    ['scorer still scores when ast.Match is absent (Python before 3.10)', scorerWithoutMatch],
     ['scorer gives 22 for the nested-loop fixture',
         () => scoreOf(complexity.scoreFile(write('loops.py', NESTED_LOOPS)), 'f') === 22],
     ['scorer gives 10 for the flat fixture',

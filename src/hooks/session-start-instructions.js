@@ -46,8 +46,8 @@
 //   - Opt-in code-shape block: after the sections, when step code-shape-guidance
 //     is on and isHygieneRepo(cwd) holds (lib/complexity.js; it reads
 //     HYGIENE_REPOS_CONFIG or ~/.claude/hygiene-repos.json). Not in SECTIONS.
-//   - Four steps (lib/steps.js) gate the parts, resolved once in build() before any
-//     effect: session-instructions (the four sections), main-model (the model
+//   - Five steps (lib/steps.js) gate the parts, resolved once in build() before any
+//     effect: code-shape-guidance (the opt-in code-shape block), session-instructions (the four sections), main-model (the model
 //     line and the settings "model" write), cache-ttl (the promptCacheTtl write;
 //     off by the opt-out file alias it still warns, off by the config block it is
 //     silent) and marketplace-autoupdate (the autoUpdate write). An off step
@@ -138,7 +138,7 @@ const CODE_SHAPE_BLOCK = [
     'Code shape: every function stays under 15 complexity.',
     'Split by named intent, not by line count.',
     'When a function is near the limit (score 12 or more), extract a helper before adding a branch.',
-    'The PostToolUse hook reports functions over the limit after each save.',
+    'When the post-edit-complexity step is on, a hook reports functions over the limit after each save.',
 ].join('\n');
 const STDERR_PREFIX = 'session-start-instructions: ';
 
@@ -455,7 +455,7 @@ function readSection(name) {
     }
 }
 
-// The four step states, in one resolver call. Warnings go to stderr, one line
+// The five step states, in one resolver call. Warnings go to stderr, one line
 // each (stdout is the hook's JSON).
 //
 // Args:

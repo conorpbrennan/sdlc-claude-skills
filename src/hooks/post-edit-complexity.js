@@ -24,7 +24,9 @@ const ENV_REPOS_CONFIG = 'HYGIENE_REPOS_CONFIG';
 const KEY_REPOS = 'repos';
 const KEY_LIMIT = 'maxComplexity';
 const RUFF = 'ruff';
-const RUFF_TIMEOUT_MS = 8000;
+const TOTAL_BUDGET_MS = 9000;
+const RUFF_MIN_TIMEOUT_MS = 1000;
+const START_MS = Date.now();
 const RUFF_MAX_BUFFER = 4 * 1024 * 1024;
 const RULES_PT = 'PT018,PT011';
 const RULE_C901 = 'C901';
@@ -166,7 +168,7 @@ function ruffLines(ruffPath, file, range, limit, withC901) {
     args.push(file);
     let out = '';
     try {
-        out = execFileSync(ruffPath, args, { encoding: 'utf8', timeout: RUFF_TIMEOUT_MS, maxBuffer: RUFF_MAX_BUFFER, stdio: ['ignore', 'pipe', 'ignore'] });
+        out = execFileSync(ruffPath, args, { encoding: 'utf8', timeout: Math.max(RUFF_MIN_TIMEOUT_MS, TOTAL_BUDGET_MS - (Date.now() - START_MS)), maxBuffer: RUFF_MAX_BUFFER, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch (e) {
         out = e && typeof e.stdout === 'string' ? e.stdout : '';
     }

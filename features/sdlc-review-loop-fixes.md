@@ -3,7 +3,7 @@
 **Requirement**: Fix the sdlc review loop per tmp/PLAN-sdlc-review-loop-fixes-2026-12-16.md: branch-review reports and splits that finish inside the turn budget, declared-refactor TDD trailer, Sonar tool and skill gaps, and a write-time complexity check.
 
 **Started**: 2026-12-16
-**Last updated**: 2026-12-17
+**Last updated**: 2026-12-18
 **Branch**: sdlc-review-loop-fixes
 
 ## Acceptance
@@ -20,6 +20,7 @@
 - .claude/tdd-mandate.json.example
 - README.md
 - agents/sonar-reader.md
+- commands/commit-prep.md
 - hooks/hooks.json
 - instructions/tdd-mandate-snippet.md
 - skills/branch-review-run/SKILL.md
@@ -69,6 +70,23 @@
 - tools/test-sonar-triage.js
 
 ## History
+
+- 2026-12-17 `3d0bb38` — sdlc-review-loop-fixes: fix the five IMPORTANT findings of the branch review
+  - .claude-plugin/plugin.json
+  - .claude/hygiene-repos.json.example
+  - skills/branch-review-run/SKILL.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - src/hooks/branch-review-cli.js
+  - src/hooks/lib/branch-report.js
+  - src/hooks/lib/commit-message.js
+  - src/hooks/pre-commit-review.js
+  - src/hooks/test-branch-report.js
+  - src/hooks/test-branch-review-cli.js
+  - src/hooks/test-commit-message.js
+  - src/hooks/test-pre-commit-review.js
+  - tools/sonar-triage.js
+  - tools/test-ruff-staged-lines.js
+  - tools/test-sonar-triage.js
 
 - 2026-12-17 `b297504` — sdlc-review-loop-fixes S11a2 follow-up: the complexity hook is silent when an edit is ambiguous
   - .claude-plugin/plugin.json

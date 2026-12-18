@@ -1111,9 +1111,13 @@ function main() {
         }
         // Repeat only when nothing this hook checks has changed. A marker
         // from before the coverage hash was recorded (three lines) repeats
-        // on the diff alone, as it always did.
+        // on the diff alone, as it always did. A message that carries a
+        // `Refactor:` declaration is a further input (the verdict reads it), so
+        // it is never answered from a prior block: the checks run again.
+        const messageDeclares = tddState.on &&
+            commitMessage.readCommitMessages(input).texts.some(tddOrder.looksLikeRefactorDeclaration);
         if (parts[0] === 'BLOCK' && parts.length >= 2 && diffHash &&
-            markerFreshShort && parts[1] === diffHash &&
+            markerFreshShort && parts[1] === diffHash && !messageDeclares &&
             (parts[3] === undefined || parts[3] === covHash)) {
             const priorReason = parts[2] || 'prior block (no reason recorded)';
             timingLog.logEvent('review.requested', { ...hookMeta, via: 'marker-block-repeat' });
@@ -1441,7 +1445,7 @@ function main() {
 
     // Review required: nothing above approved. Write the lock and say how to proceed.
     timingLog.logEvent('review.requested', { ...hookMeta, via: 'review-required' });
-    writeLock(LOCK_FILE, diffHash, fastPathSkipNote);
+    writeLock(LOCK_FILE, diffHash, fastPathSkipNote + declaredRefactorLine(tddGate));
     const fileList = codeFiles.map(sanitizePath).join(', ');
     let reason;
     if (markerFresh && markerBody === '') {
