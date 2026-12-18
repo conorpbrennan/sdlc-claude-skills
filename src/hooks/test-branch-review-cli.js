@@ -27,7 +27,7 @@ const EXIT_USAGE = 2;
 const BASH = 'bash';
 const SECTION_COUNT = 7;
 const EVIDENCE = 'Checked it at src/a.js:12 and found the issue.';
-const DEFAULT_CAP = 25000;
+const DEFAULT_CAP = 8000;
 const DEFAULT_PASS_LINES = 6000;
 
 let passed = 0;
@@ -109,7 +109,7 @@ function run(args, cwd, reposFile, extraEnv) {
     } catch (e) {
         json = null;
     }
-    return { status: r.status, json, stderr: r.stderr };
+    return { status: r.status, json, stderr: r.stderr, stdout: r.stdout };
 }
 
 // Args: repo - a repository; cap - number; passLines - optional number. Writes the repo config with that cap and pass size.
@@ -123,7 +123,7 @@ const plain = n => ({ repo: newRepo(n), repos: null });
 const rows = [
     ['normal branch', () => plain('normal'), EXIT_OK, {
         ok: true, branch: BRANCH, base: BASE_REF, baseSource: 'origin-head', changedLines: 5, files: ['a.js', 'pkg/b.js'],
-        cap: DEFAULT_CAP, passLines: DEFAULT_PASS_LINES, overCap: false, groups: [], agent: agent('code-reviewer-deep'), dirty: false, warnings: [],
+        cap: DEFAULT_CAP, passLines: DEFAULT_PASS_LINES, passFiles: 25, excluded: [], overCap: false, groups: [], agent: agent('code-reviewer-deep'), dirty: false, warnings: [],
     }],
     ['cap 5 and 5 lines is not over', () => {
         const r = newRepo('cap-equal');
@@ -208,8 +208,8 @@ console.log('plan, shape and --repo:');
     const j = res.json;
     assert('--repo from another cwd works', [res.status, j.ok, j.toplevel], [EXIT_OK, true, repo]);
     assert('head is the full sha', j.head, git(['rev-parse', 'HEAD'], repo));
-    assert('keys', Object.keys(j).sort(), ['agent', 'base', 'baseSource', 'branch', 'cap', 'changedLines', 'dirty', 'files',
-        'groups', 'head', 'markerPath', 'maxRounds', 'model', 'ok', 'overCap', 'passLines', 'recipe', 'toplevel', 'warnings']);
+    assert('keys', Object.keys(j).sort(), ['agent', 'base', 'baseSource', 'branch', 'cap', 'changedLines', 'dirty', 'excluded', 'files',
+        'groups', 'head', 'markerPath', 'maxRounds', 'model', 'ok', 'overCap', 'passFiles', 'passLines', 'recipe', 'toplevel', 'warnings']);
     assert('markerPath is the branch marker', j.markerPath, markerPaths(repo).branch);
     assert('plan writes nothing', fs.existsSync(j.markerPath), false);
 }
@@ -234,7 +234,7 @@ console.log('recipe:');
 function report(trailer) {
     const out = [];
     for (let n = 1; n <= SECTION_COUNT; n++) out.push('## Q' + n + ' question', EVIDENCE, '');
-    out.push(trailer);
+    out.push('## Not read', 'None', trailer);
     return out.join('\n');
 }
 const reportFile = (name, text) => {
@@ -248,11 +248,53 @@ const reportRows = [
     ['passing report', reportFile('pass.md', report('BRANCH_GATE: PASS')), EXIT_OK, 'PASS'],
     ['failing report', reportFile('fail.md', report('BRANCH_GATE: FAIL')), EXIT_FAIL, 'FAIL'],
     ['missing file', path.join(SCRATCH, 'no-such.md'), EXIT_USAGE, undefined],
+    ['no Not read section', reportFile('no-nr.md', report('BRANCH_GATE: PASS').replace('## Not read\nNone\n', '')), EXIT_FAIL, 'FAIL'],
 ];
 for (const [name, file, wantStatus, wantVerdict] of reportRows) {
     const res = run([CHECK, file], SCRATCH, null);
     assert(name + ' (exit, verdict)', [res.status, res.json ? res.json.verdict : undefined], [wantStatus, wantVerdict]);
 }
+
+const seamsFile = reportFile('seams.md', report('BRANCH_GATE: PASS').replace('## Not read', '## Seams\nsrc/a.js:3 -> src/b.js:9\n## Not read'));
+assert('--group before the path fails a report with no Seams',
+    run([CHECK, '--group', reportFile('noseams.md', report('BRANCH_GATE: PASS'))], SCRATCH, null).status, EXIT_FAIL);
+assert('--group after the path passes a report with Seams', run([CHECK, seamsFile, '--group'], SCRATCH, null).status, EXIT_OK);
+assert('without --group Seams is not required', run([CHECK, reportFile('noseams2.md', report('BRANCH_GATE: PASS'))], SCRATCH, null).status, EXIT_OK);
+
+assert('plan --group exits 2', run(['plan', '--group'], SCRATCH, null).status, EXIT_USAGE);
+assert('known --group exits 2', run(['known', '--group', seamsFile], SCRATCH, null).status, EXIT_USAGE);
+assert('status --group exits 2', run(['status', '--group'], SCRATCH, null).status, EXIT_USAGE);
+const emptySeams = reportFile('emptyseams.md', report('BRANCH_GATE: PASS').replace('## Not read', '## Seams\n## Not read'));
+assert('--group fails an empty Seams section', run([CHECK, emptySeams, '--group'], SCRATCH, null).status, EXIT_FAIL);
+assert('usage text names --group', run(['bogus'], SCRATCH, null).stderr.includes('--group'), true);
+
+// known: one line per finding across reports, de-duplicated on title and evidence.
+const findingBlock = (id, title, ev) => '### F' + id + ' CONFIRMED IMPORTANT ' + title + '\nSee ' + ev + ' here.\n';
+const knownA = reportFile('known-a.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', findingBlock(1, 'Slow loop', 'src/a.js:12') + findingBlock(2, 'Bad name', 'src/b.js:3') + 'BRANCH_GATE: FAIL'));
+const knownB = reportFile('known-b.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', findingBlock(1, 'Slow loop', 'src/a.js:12') + findingBlock(2, 'New one', 'src/c.js:9') + 'BRANCH_GATE: FAIL'));
+const knownRes = run(['known', knownA, knownB], SCRATCH, null);
+assert('known prints one line per finding across two reports, de-duplicated',
+    [knownRes.status, knownRes.stdout.trim().split('\n')],
+    [EXIT_OK, ['- F1 CONFIRMED IMPORTANT Slow loop (src/a.js:12)', '- F2 CONFIRMED IMPORTANT Bad name (src/b.js:3)', '- F2 CONFIRMED IMPORTANT New one (src/c.js:9)']]);
+const critBlock = '### F1 CONFIRMED CRITICAL Open hole\nSee src/z.js:1 here.\n### F2 PLAUSIBLE ADVISORY No evidence\nNothing.\n';
+const knownC = reportFile('known-c.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', critBlock + findingBlock(3, 'Slow loop', 'src/a.js:12') + 'BRANCH_GATE: FAIL'));
+const knownCRes = run(['known', knownC], SCRATCH, null);
+const critLine = '- F1 CONFIRMED CRITICAL Open hole (src/z.js:1)';
+const critHead = 'Open CRITICAL findings to re-check:';
+assert('known lists CONFIRMED CRITICAL under a heading after the others',
+    [knownCRes.status, knownCRes.stdout.trim().split('\n')],
+    [EXIT_OK, ['- F2 PLAUSIBLE ADVISORY No evidence', '- F3 CONFIRMED IMPORTANT Slow loop (src/a.js:12)', critHead, critLine]]);
+const critOnly = reportFile('known-crit.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', critBlock.split('### F2')[0] + 'BRANCH_GATE: FAIL'));
+assert('known prints none, then the heading and the CRITICAL line, when only CRITICAL remain',
+    run(['known', critOnly], SCRATCH, null).stdout.trim().split('\n'),
+    ['none', critHead, critLine]);
+assert('known de-duplicates a CRITICAL repeated across reports',
+    run(['known', critOnly, critOnly], SCRATCH, null).stdout.trim().split('\n'), ['none', critHead, critLine]);
+const cleanRep = reportFile('known-clean.md', report('BRANCH_GATE: PASS'));
+assert('known prints just none when nothing was found', run(['known', cleanRep], SCRATCH, null).stdout.trim(), 'none');
+const dupFix = reportFile('known-dup.md', report('BRANCH_GATE: FAIL').replace('BRANCH_GATE: FAIL', findingBlock(1, 'Title one', 'src/a.js:12') + findingBlock(2, 'Title two', 'src/a.js:12') + 'BRANCH_GATE: FAIL'));
+assert('known de-duplicates the same fix under two titles', run(['known', dupFix], SCRATCH, null).stdout.trim().split('\n').length, 1);
+assert('known on a missing file exits 2', run(['known', path.join(SCRATCH, 'no-such.md')], SCRATCH, null).status, EXIT_USAGE);
 
 // Args: file - a path. Returns: string | null, the file's text or null when missing.
 const slurp = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : null);

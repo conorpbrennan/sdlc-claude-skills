@@ -439,6 +439,90 @@ function mandateInForce(repoPath, opts) {
     return { inForce: true, reason: 'default-on' };
 }
 
+// ---------------------------------------------------------------------------
+// Declared refactor
+// ---------------------------------------------------------------------------
+// A commit that changes implementation only may say which existing tests cover it:
+//   Refactor: <reason>; covered by <ref>[, <ref>]...
+// where a ref is a repo-relative test path or `<path>::<name>`. The trailer is one
+// line in the message's last paragraph that is not a pure trailer block (every line
+// `Key: value`, none of them `Refactor:`), so `Co-Authored-By:` / `Signed-off-by:`
+// paragraphs may follow it. That paragraph may hold only trailer-shaped lines, so a
+// Refactor line buried in prose is not accepted. The key is case-sensitive. The
+// reason may hold `;`: it runs to the last `; covered by `.
+const REFACTOR_LINE_RE = /^Refactor:[ \t]+(\S.*);[ \t]+covered by[ \t]+(\S.*)$/;
+const REFACTOR_KEY_RE = /^Refactor:/;
+const REF_NAME_SEPARATOR = '::';
+
+const TRAILER_LINE_RE = /^[A-Za-z][A-Za-z0-9-]*:\s/;
+
+// Args:
+//   text: a commit message.
+// Returns:
+//   string[]: the lines of the declaration paragraph: the last paragraph after
+//   dropping trailing pure-trailer paragraphs (no `Refactor:` line). Empty when
+//   that paragraph holds a line that is not trailer-shaped (prose).
+function lastParagraphLines(text) {
+    const paras = String(text || '').replace(/\s+$/, '').split(/\r?\n/)
+        .reduce((acc, line) => {
+            if (line.trim() === '') { if (acc[acc.length - 1].length) acc.push([]); } else acc[acc.length - 1].push(line);
+            return acc;
+        }, [[]]);
+    const isTrailerBlock = p => p.length > 0 && p.every(l => TRAILER_LINE_RE.test(l)) && !p.some(l => REFACTOR_KEY_RE.test(l));
+    while (paras.length > 1 && isTrailerBlock(paras[paras.length - 1])) paras.pop();
+    const last = paras[paras.length - 1];
+    return last.every(l => TRAILER_LINE_RE.test(l)) ? last : [];
+}
+
+// Args:
+//   ref: one comma-separated ref, `<path>` or `<path>::<name>`.
+// Returns:
+//   {path, name}: name is null when the ref names a whole file.
+function parseRef(ref) {
+    const at = ref.indexOf(REF_NAME_SEPARATOR);
+    if (at < 0) return { path: ref, name: null };
+    return { path: ref.slice(0, at).trim(), name: ref.slice(at + REF_NAME_SEPARATOR.length).trim() || null };
+}
+
+// Args:
+//   text: a commit message.
+// Returns:
+//   {reason, refs: [{path, name|null}]} for a well-formed trailer, else null.
+//   `refs` is empty when the list after "covered by" holds no ref.
+function parseRefactorDeclaration(text) {
+    for (const line of lastParagraphLines(text)) {
+        const m = REFACTOR_LINE_RE.exec(line.replace(/\s+$/, ''));
+        if (!m) continue;
+        const refs = m[2].split(',').map(r => r.trim()).filter(Boolean).map(parseRef).filter(r => r.path);
+        return { reason: m[1].trim(), refs };
+    }
+    return null;
+}
+
+// Args:
+//   text: a commit message.
+// Returns:
+//   boolean: the last paragraph has a line that starts `Refactor:`, well-formed or not.
+function looksLikeRefactorDeclaration(text) {
+    return lastParagraphLines(text).some(line => REFACTOR_KEY_RE.test(line));
+}
+
+// Off switch: `"declared_refactor": false` in the mandate config. Any other value,
+// an absent file or one that will not parse leaves the feature on.
+//
+// Args:
+//   opts: { configPath } overriding the default config path.
+// Returns:
+//   boolean.
+function declaredRefactorEnabled(opts) {
+    const configPath = (opts && opts.configPath) || defaultMandateConfigPath();
+    try {
+        return JSON.parse(fs.readFileSync(configPath, 'utf-8'))?.declared_refactor !== false;
+    } catch (e) {
+        return true;
+    }
+}
+
 // Convenience: read transcript + classify in one call.
 // `testDiff` is forwarded only when the caller passed the key (see classifyFromEvents).
 function classifyTddOrder(args) {
@@ -464,4 +548,7 @@ module.exports = {
     isNonCommentLine,
     testDiffAddsTestCode,
     isTestOnlyCommit,
+    parseRefactorDeclaration,
+    looksLikeRefactorDeclaration,
+    declaredRefactorEnabled,
 };

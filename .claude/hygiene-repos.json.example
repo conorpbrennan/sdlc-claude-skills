@@ -13,21 +13,28 @@
       ],
       "checks": [
         {
+          "name": "ruff-sonar-class",
+          "command": "if [ -n \"$STAGED_PY\" ]; then { printf \"%s\\n\" \"$STAGED_PY\" | tr \"\\n\" \"\\0\" | xargs -0 ruff check --no-fix --config 'lint.mccabe.max-complexity = 15' --select SIM117,C420,C901,PLR0911,PLR0912,PLR0915,PT018,PT011 --force-exclude --output-format json -- || true; } | node /path/to/sdlc-claude-skills/tools/ruff-staged-lines.js; fi"
+        },
+        {
           "name": "ruff-check",
-          "command": "if [ -n \"$STAGED_PY\" ]; then echo \"$STAGED_PY\" | xargs ruff check --fix --force-exclude --; fi"
+          "command": "if [ -n \"$STAGED_PY\" ]; then printf \"%s\\n\" \"$STAGED_PY\" | tr \"\\n\" \"\\0\" | xargs -0 ruff check --fix --force-exclude --; fi"
         },
         {
           "name": "ruff-format",
-          "command": "if [ -n \"$STAGED_PY\" ]; then echo \"$STAGED_PY\" | xargs ruff format --force-exclude --; fi"
+          "command": "if [ -n \"$STAGED_PY\" ]; then printf \"%s\\n\" \"$STAGED_PY\" | tr \"\\n\" \"\\0\" | xargs -0 ruff format --force-exclude --; fi"
         },
         {
           "name": "pytest-cov",
-          "command": "if [ -n \"$STAGED_PY_PKGS\" ]; then T=$(printf \"%s\\n\" \"$STAGED_PY\" | while read -r f; do b=$(basename \"$f\" .py); case \"$b\" in test_*) [ -f \"$f\" ] && echo \"$f\";; *) find \"$PWD\" \\( -name .venv -o -name node_modules -o -name archive \\) -prune -o -name \"test_${b}*.py\" -print;; esac; done | sort -u); COV=$(echo \"$STAGED_PY_PKGS\" | tr ',' '\\n' | sed 's|^|--cov=|' | tr '\\n' ' '); rm -f coverage.xml; if [ -n \"$T\" ]; then XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist loadfile' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD $T $COV --cov-branch --cov-report=xml -q; else echo \"pytest: no tests match the staged files; running the smoke marker\"; XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist loadfile' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD -m smoke -q && rc=0 || rc=$?; if [ $rc -eq 5 ]; then echo \"WARNING: no smoke marker; no tests ran for the staged files\"; else [ $rc -eq 0 ]; fi; fi; fi"
+          "command": "if [ -n \"$STAGED_PY_PKGS\" ]; then TESTS=(); while IFS= read -r f; do b=$(basename \"$f\" .py); case \"$b\" in test_*) if [ -f \"$f\" ]; then TESTS+=(\"$f\"); fi;; *) while IFS= read -r -d '' m; do TESTS+=(\"$m\"); done < <(find \"$PWD\" \\( -name .venv -o -name node_modules -o -name archive \\) -prune -o -name \"test_${b}*.py\" -print0);; esac; done <<< \"$STAGED_PY\"; if [ \"${#TESTS[@]}\" -gt 0 ]; then mapfile -d '' TESTS < <(printf '%s\\0' \"${TESTS[@]}\" | sort -zu); fi; COV=(); IFS=, read -r -a PKGS <<< \"$STAGED_PY_PKGS\"; for p in \"${PKGS[@]}\"; do if [ -n \"$p\" ]; then COV+=(\"--cov=$p\"); fi; done; rm -f coverage.xml; if [ \"${#TESTS[@]}\" -gt 0 ]; then XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist loadfile' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD \"${TESTS[@]}\" \"${COV[@]}\" --cov-branch --cov-report=xml -q; else echo \"pytest: no tests match the staged files; running the smoke marker\"; XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist loadfile' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD -m smoke -q && rc=0 || rc=$?; if [ $rc -eq 5 ]; then echo \"WARNING: no smoke marker; no tests ran for the staged files\"; else [ $rc -eq 0 ]; fi; fi; fi"
         },
         {
           "name": "diff-cover",
           "command": "if [ -n \"$STAGED_PY_PKGS\" ]; then if [ -f coverage.xml ]; then diff-cover coverage.xml --compare-branch=HEAD --fail-under=95; else echo \"diff-cover: no coverage.xml, no targeted tests ran\"; fi; fi"
         }
+      ],
+      "lockDrift": [
+        { "lock": "reporting-data-services/uv.lock", "venv": "reporting-data-services/.venv", "packages": ["qdspy"] }
       ],
       "timeoutMs": 900000
     }

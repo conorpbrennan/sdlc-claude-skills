@@ -1,13 +1,13 @@
 ---
 name: sonar-triage
-description: Triages a PR's Sonar issues. Fetches the unresolved issues with the token, groups them by rule, has one read-only reader give a verdict per finding with the code in front of it, and keeps a per-repo list of rules judged false positives. Writing to Sonar or to that list always asks the owner first. Use when a PR has Sonar findings to sort through.
+description: Triages a PR's Sonar issues. Fetches the unresolved issues with the token, groups them by rule, has read-only readers (batches of at most 15) give a verdict per finding with the code in front of it, and keeps a per-repo list of rules judged false positives. Writing to Sonar or to that list always asks the owner first. Use when a PR has Sonar findings to sort through.
 argument-hint: "[pr number]"
 ---
 
 # Sonar triage
 
-Pulls the Sonar issues for one PR, sorts them into real findings and false
-positives, and keeps the false-positive rules so they are not re-triaged.
+Pulls the Sonar issues for one PR, sorts them into `REAL`, `VALID-COSMETIC` and
+`FALSE-POSITIVE` findings, and keeps the false-positive rules so they are not re-triaged.
 
 Threat model: the Sonar token is read by the tool from the environment
 variable named by `sonar.tokenEnv` (default `SONAR_TOKEN`). That key is read
@@ -42,31 +42,41 @@ and never put it in a sub-agent brief.
 3. Fetch: `node <tool> fetch --pr <n>`. Exit 2 is a config or token problem:
    show the message (it names the key or variable) and stop. Exit 1 is a
    Sonar error: show the status and stop.
-4. Group: show the owner each group as `rule, count, severity` and mark known
-   false positives with their recorded reason. Skip nothing silently: known
-   false-positive groups are listed with their reason but are not sent to the
-   reader unless the owner asks. Show `snippetError` for any finding whose
-   code could not be read.
-5. Read: dispatch ONE `sdlc:sonar-reader` sub-agent (`subagent_type:
-   sdlc:sonar-reader`) with the repo path and the groups and snippets JSON
-   for the groups to read. Never send the token or the environment.
-6. Verdict table: show the reader's table as returned, ending in
-   `SONAR_READ: DONE`. If the trailer is missing, say the read is incomplete
-   and offer one fresh reader for the rows that are missing.
-7. Ask before any write. Both of these are writes and need the owner's yes
+4. Group: show the owner each group as `rule, count, severity`. Rules listed
+   in `.claude/sonar-false-positives.json` are known false positives: list
+   them with their recorded reason and skip them, they are skipped unless the
+   owner asks. Skip nothing silently. Show `snippetError` for any finding
+   whose code could not be read.
+5. Read: split the groups to read into batches of at most 15 findings, grouped
+   by rule (a rule with more than 15 findings is split). Dispatch one
+   `sdlc:sonar-reader` sub-agent per batch (`subagent_type:
+   sdlc:sonar-reader`) with the repo path and that batch's groups and snippets
+   JSON. Batches may run in parallel, the readers are read-only. Never send
+   the token or the environment.
+6. Verdict table: show the readers' tables as returned. Verdicts are `REAL`,
+   `VALID-COSMETIC`, `FALSE-POSITIVE` and `UNSURE` (could not decide), each
+   with `path/file.ext:NN` evidence. Every reader ends in `SONAR_READ: DONE`.
+   If a trailer is missing, say that batch is incomplete and offer one fresh
+   reader for its missing rows.
+7. Ask before any write. Both of these are writes and need the owner's answer
    for each one:
    - the false-positive list: `node <tool> record-fp <rule> --reason "<text>"`
      for each rule the owner agrees is a false positive. It writes
      `.claude/sonar-false-positives.json`;
-   - Sonar: `node <tool> mark <issueKey> --yes` for each issue the owner
-     agrees to close as false positive. It changes the issue in Sonar.
+   - Sonar: `node <tool> mark <issueKey> --as falsepositive --comment "<text>"
+     --yes` for each issue the owner agrees to close as a false positive, or
+     `--as accept` for a `VALID-COSMETIC` issue the owner agrees to accept.
+     `--comment` is optional. It changes the issue in Sonar.
+     Re-running a `mark --comment` that already fully worked posts the comment
+     again and then exits 1 (Sonar rejects a second transition), so after an
+     exit 1 on a re-run, check the issue in Sonar first.
 
    Never pass `--yes` before the owner has said yes to that issue.
-8. REAL findings: the fixes go through the normal implementer path, one fresh
-   `sdlc:implementer` agent, never the reader. The reader never edits.
+8. `REAL` findings: the fixes go through the normal implementer path, one
+   fresh `sdlc:implementer` agent, never the reader. The reader never edits.
 
 ## Constraints
 
-- The reader is read-only and never calls Sonar.
+- The readers are read-only and never call Sonar.
 - The main session does not edit source here.
 - `UNSURE` rows stay open: do not record or mark them.

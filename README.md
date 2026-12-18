@@ -216,16 +216,23 @@ built-in `/code-review` for that.
 Reviews the whole branch against its base before the pull request. Under
 the size cap the review is one pass: one fresh `code-reviewer-deep` sub-agent
 reads the changed files whole and looks for defects that only show across
-files. Over the cap it runs one pass per directory, then a cross-file pass
-over all changed files. A CLI plans the review and checks
+files. Over the cap it fills each pass by changed-line and file count, then runs one
+cross-file pass over only the seam files the group passes name (at most
+`passFiles` of them); with none named, that pass is skipped. A CLI plans the review and checks
 each report. On PASS the skill writes the marker that `pre-pr-branch-review.js`
 reads. It does not commit, push or open the PR. `/sdlc:branch-review
 on|off|status` lists or unlists the current repo in
 `~/.claude/branch-review-repos.json`; the step switch is
 `/sdlc:steps off branch-review`. Settings are the `branchReview` keys in
 `sdlc-review.json`: `model` (opus), `maxRounds` (2), `maxChangedLines`
-(25000) and `maxPassLines` (6000, the most changed lines in one pass of an
-over-cap review).
+(8000), `maxPassLines` (6000, the most changed lines in one pass of an
+over-cap review), `maxPassFiles` (25, the most files in one pass; more files
+than this also makes a review over-cap) and `excludePaths` (default none;
+glob patterns left out of the plan, the review and the marker hash, for
+example `run/**`; an entry may not start with `-` or `:`). A pattern uses `glob` magic, where `*` does not cross `/`: `*.lock` excludes nothing under a directory, so write `**/*.lock`. The defaults come
+from PR 47: its groups held 15,591 lines in one 114-file pass, which ran out
+of turns and left no report, while a 9,900-line pass finished; its `run/`
+reports (5,424 lines) were not code.
 
 ### `code-review-implementer`
 `[all|critical|important|advisory|<item-numbers>]`
@@ -277,11 +284,43 @@ in order, cheapest rejection first.
 | `pending-review-gate.js` | PreToolUse | Dormant — nothing writes its marker today |
 | `enforce-co-author.js` | PreToolUse | Attribution trailer |
 | `pre-commit-hygiene.js` | PreToolUse | ruff + targeted pytest in opted-in repos |
+| `post-edit-complexity.js` | PostToolUse (`Edit`, `Write`) | Reports over-limit functions on the lines an edit touched, in opted-in repos. Feedback only. See [post-edit-complexity](#post-edit-complexity) |
 | `pre-pr-verify.js` | PreToolUse | On `gh pr create` in a repo listed in `verify-repos.json`: a notice (advisory, the default) or a block (enforce) when the verification is missing or stale |
 | `pre-pr-branch-review.js` | PreToolUse | On `gh pr create` in a repo listed in `branch-review-repos.json`: a notice (advisory, the default) or a block (enforce) when the branch review is missing, stale, empty or unreadable, or the base is unresolved (`no-base`) or HEAD is detached (`detached`) |
 | `post-commit-notify.js`, `claude-attribution-note.js`, `post-commit-feature.js` | PostToolUse | Notification, attribution note, sha-stamped feature history |
 
 `stop-review-trigger.js`, `post-commit-review.js` and `protect-user-dir.js` are not wired. They live in `src/unwired/` with their tests, so `src/hooks/` holds only wired hooks (a layout test checks it).
+
+### `post-edit-complexity`
+
+PostToolUse on `Edit|Write`. After a `.py` file is saved in a repo listed in `~/.claude/hygiene-repos.json`, it prints a note to the model for each function on the touched lines whose cognitive complexity is over the limit: `<name>: complexity <score>, limit <n>`. The limit is the repo's `maxComplexity` key, default 15. `Write` touches the whole file. `Edit` touches the lines where `new_string` sits in the saved file. Functions off those lines are not reported. Step id `post-edit-complexity` (area `standalone`; see [Turning steps off](#turning-steps-off)). It is feedback only: it never blocks and always exits 0.
+
+Why not C901 alone. On PR 47, McCabe and the Sonar cognitive score disagreed on four functions that Sonar flagged under S3776:
+
+| McCabe | Sonar cognitive |
+|---|---|
+| 17 | 31 |
+| 12 | 22 |
+| 8 | 16 |
+| 9 | 16 |
+
+C901 at 15 catches 1 of the 4. The hook scores with its own scorer (`src/hooks/lib/complexity-ast.py`) and uses C901 only when that scorer fails.
+
+The same hook reports the S5778 hit on touched lines: in a file named `test_*.py` or `*_test.py`, a `with pytest.raises(...)` whose body holds more than one call. The counting rules are in the helper's docstring; edit them there:
+- A chained call counts each call in the chain.
+- A call with a nested call as an argument counts both.
+- One call with arguments prepared beforehand is not reported.
+- Only `pytest.raises(...)` and bare `raises(...)` open the check.
+- Files that are not test files are not checked.
+
+With `ruff` on PATH it also runs `ruff check --select PT018,PT011` and reports hits on touched lines. The hook never calls `uvx` (it can fetch from the network). Without `ruff` it prints one `ruff not found` line per session and goes on: the scorer and S5778 still run, the PT018, PT011 and C901 parts are skipped.
+
+The commit-time check is scoped to changed lines and is owned by the S4 hygiene change, not by this hook.
+
+Known gaps:
+- An ambiguous edit makes the hook silent: a `new_string` that occurs more than once in the saved file, or an Edit with `replace_all`. A missed report is accepted; a false one is not.
+- Lone-CR line endings are not handled.
+- The `additionalContext` output shape is not confirmed against the Claude Code docs.
 
 ### What counts as code
 
@@ -345,6 +384,16 @@ no test passes when the commit just before it (HEAD, or HEAD~1 for `--amend`) is
 test-only and adds test code. Until 2026-10-12 the docs promised this and the gate
 blocked the second commit as `no_tests` every time. Committing the test first is
 also the way through a `code_first` block.
+
+A refactor that tests already cover can be declared instead: put
+`Refactor: <reason>; covered by <test path>[::name], ...` in the message's last
+paragraph. Each ref must be a test file in HEAD, unchanged in this commit, and a
+`::name` must appear in HEAD's copy; otherwise the commit is blocked as `no_tests`
+with the failing ref named. When the review step is on, a declared refactor always gets the full review (never
+the fast path); the block message adds a "This commit declares a refactor" line,
+and the reviewer runs the refs and fails the review on a failing ref or a
+behaviour change. With the review step off the refs are checked and nothing runs them. It reads `-m` and `-F file` messages, not `-m "$(cat <<EOF ...)"`.
+Turn it off with `"declared_refactor": false` in `~/.claude/tdd-mandate.json`.
 
 What counts as a test is a path convention, listed in
 `src/hooks/lib/tdd-order.js`: a `test/`, `tests/`, `spec/` or `__tests__/`
@@ -450,7 +499,7 @@ Main-session model. `mainModel` (`haiku`, `sonnet` or `opus`) in `~/.claude/sdlc
 - **Goal.** The main session runs on Sonnet (`mainModel`). Volume work (building, reviewing, investigating) runs on Sonnet. Opus is used where it is stated on purpose: writing new plans (switch with `/model`; editing an existing plan runs on Sonnet), plan source review, round-2 code review.
 - **Keep the main context short.** Every call re-reads the whole conversation. A call at 300K tokens costs far more than one at 100K, and a long session pays that on every turn. When the context reaches about a fifth of the window, run `/sdlc:handoff`, then `/clear`, then resume from the handoff file. Several short sessions cost less than one long one. Orchestrator mode also helps: it keeps the work in sub-agents, so the main context grows slowly. `/sdlc:fit` shows how much of your cost is in calls over 300K.
 - **`sdlc-review.json`** sets the models. Layers, weakest first: built-in defaults, `~/.claude/sdlc-review.json`, `<repo>/.claude/sdlc-review.json`, path rules, then a one-off `--model` on `/sdlc:code-review-pre-commit`. A rule is `{ "paths": [...], "round1": "<model>", "round2": "<model>" }`. Rules from both files apply, and the strongest matching model wins (opus, then sonnet, then haiku). Copy `.claude/sdlc-review.json.example`; every key is optional.
-- **Keys.** `round1` (default sonnet) and `round2` (default opus) are the models for the first review and for reruns. Round 1 always runs `code-reviewer`, later rounds `code-reviewer-deep`: only the model is configurable. `maxRounds` (default 2) is enforced by the gate: it refuses a marker for a higher round. Show or set it in the user file with `/sdlc:max-rounds [n]` (CLI: `review-config-cli.js max-rounds show | set <n>`); `set` warns when the repo file sets its own `maxRounds`, which wins there. `planReview.source` (opus), `planReview.consistency` (sonnet) and `planReview.cap` (2) steer the `plan-spec` review rounds. `orchestrator.bashNudge` (8) is the nudge threshold below. `sonar.url`, `sonar.projectKey` and `sonar.tokenEnv` (default `SONAR_TOKEN`) steer `/sdlc:sonar-triage`: empty url and project key fall back to `sonar.host.url` and `sonar.projectKey` in `<repo>/sonar-project.properties`, and the token is read only from the named environment variable. `sonar.tokenEnv` is read from the user file only (a repo value is ignored with a warning): a cloned repo must not choose which secret is sent to its URL. The gate message names the reviewer and model it expects.
+- **Keys.** `round1` (default sonnet) and `round2` (default opus) are the models for the first review and for reruns. Round 1 always runs `code-reviewer`, later rounds `code-reviewer-deep`: only the model is configurable. `maxRounds` (default 2) is enforced by the gate: it refuses a marker for a higher round. Show or set it in the user file with `/sdlc:max-rounds [n]` (CLI: `review-config-cli.js max-rounds show | set <n>`); `set` warns when the repo file sets its own `maxRounds`, which wins there. `planReview.source` (opus), `planReview.consistency` (sonnet) and `planReview.cap` (2) steer the `plan-spec` review rounds. `orchestrator.bashNudge` (8) is the nudge threshold below. `sonar.url`, `sonar.projectKey` and `sonar.tokenEnv` (default `SONAR_TOKEN`) steer `/sdlc:sonar-triage`: empty url and project key fall back to `sonar.host.url` and `sonar.projectKey` in `<repo>/sonar-project.properties`, and the token is read from the named environment variable, else from the one line `NAME=value` of `<repo>/.env` (optional `export `, optional quotes; no other key is read, and a `.env` that git tracks is refused with exit 2). Example for a repo that keeps the token in a git-ignored `.env`: `"sonar": { "url": "https://sonarqube.us", "projectKey": "<key>", "tokenEnv": "SONAR_API_KEY" }`, the `tokenEnv` part in the user file. `node tools/sonar-triage.js mark <issue> --as falsepositive|accept [--comment "<text>"] --yes` posts, with a comment, `api/issues/add_comment` first and then `api/issues/do_transition`; re-running a `mark --comment` that already fully worked posts the comment again and then exits 1 (Sonar rejects a second transition), so after an exit 1 on a re-run, check the issue in Sonar first; without `--yes` it prints what it would send, exits 2 and sends nothing. Auth is a bearer token (SonarQube or SonarCloud recent enough for it). `sonar.tokenEnv` is read from the user file only (a repo value is ignored with a warning): a cloned repo must not choose which secret is sent to its URL. The gate message names the reviewer and model it expects.
 - **Globs.** `**/*.md` does not match a root-level file such as `README.md`. List `*.md` too, as the example does.
 - **A bad file never blocks.** Invalid JSON or an invalid value is ignored with a one-line warning, and the next layer applies.
 - **`agent-tier-gate.js`** (PreToolUse on `Agent`). An Opus or Fable dispatch needs a `TIER: opus: <category>` line, where the category is plan writing, plan source review, fail triage, or user asked (the last raises a confirm prompt), or it is denied. Plan writing is for new plans only: folding findings into, revising or adding to an existing plan runs on Sonnet (the gate checks the description and the first sentence of the prompt for edit wording). Any other reason is denied; the dispatch goes on Sonnet. A `general-purpose`, `Explore` or `Plan` dispatch with no model (or `inherit`) is rewritten to Sonnet. The same three types get a short context-budget block appended to the prompt (`lib/context-budget.js`, once, in the same `updatedInput`). `sdlc:*` agents, `fork` and custom agents are untouched. A Fable dispatch also passes the Fable access check (next bullet).
@@ -471,7 +520,7 @@ Main-session model. `mainModel` (`haiku`, `sonnet` or `opus`) in `~/.claude/sdlc
 ## Configuration
 
 ### `~/.claude/sdlc-review.json`
-Model steering: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`), `orchestrator.bashNudge`, path `rules`, `mainModel`, `fableAccess` and `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)). A repo file `<repo>/.claude/sdlc-review.json` layers over it, except `mainModel` and `fableAccess`, which are read from the user file only. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
+Model steering: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`, `maxPassFiles`, `excludePaths`), `orchestrator.bashNudge`, path `rules`, `mainModel`, `fableAccess` and `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)). A repo file `<repo>/.claude/sdlc-review.json` layers over it, except `mainModel` and `fableAccess`, which are read from the user file only. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
 
 ### `~/.claude/hygiene-repos.json`
 Per-repo opt-in for the hygiene gate: `setup` shell lines plus a list of
@@ -486,9 +535,35 @@ was written. The full suite runs in `/sdlc:verify` and `/commit-prep`.
 Hygiene pytest cost 436 min/week on 19 Oct 2026, 22 min per commit in the
 one large worktree, on the full suite.
 
+The example also has an optional `ruff-sonar-class` check. It runs ruff with
+`--no-fix` and reports only findings on staged lines, so old code in an edited file never blocks a
+commit; a renamed file counts as new (`--no-renames` shows delete plus add), so its old findings show until fixed or the rename is committed alone (`tools/ruff-staged-lines.js` does the filtering; point the path at your
+copy). It maps ruff rules to Sonar findings: SIM117 to S9154 (nested `with`),
+C420 to S7519 (`dict.fromkeys`), C901 and PLR0911/PLR0912/PLR0915 approximate S3776
+(the metrics differ), PT018 to S9073 (composite assert), PT011 (`pytest.raises` without
+`match`). Limits: C901 at 15 (set by `--config 'lint.mccabe.max-complexity = 15'`,
+Sonar's limit; ruff's default of 10 is stricter and would block commits Sonar
+passes); PLR0911, PLR0912, PLR0915 at ruff's defaults (6 returns, 12 branches,
+50 statements). Put it before the `--fix` check: ruff reads the working tree but the
+ranges come from the index, so a `--fix` that removes an unused import shifts rows and
+drops a staged finding. A partially staged file is compared on working-tree rows
+(linting the index blob is the exact fix, not done here). C901, PLR0911, PLR0912 and PLR0915
+report on the `def` row, so a function made complex only by staged lines inside an
+old `def` is not caught. It is repo config, not core sdlc. It does not replace Sonar: Sonar's
+own rules (S1940, S7517 ...) still run on the PR.
+
+The optional `lockDrift` key warns when an installed package differs from `uv.lock`:
+`"lockDrift": [{ "lock": "uv.lock", "venv": ".venv", "packages": ["qdspy"] }]`, paths
+relative to the repo root. Only the listed packages are checked. The hook compares the
+lock's version with the `*.dist-info` folder names in the venv (`lib/python*/site-packages`
+or `Lib/site-packages`); no Python is run. It runs before the marker short-circuit, so a
+cached PASS still warns. Drift never blocks: the commit goes through with a
+``PRE_COMMIT_HYGIENE warning: qdspy: installed 0.2.57, uv.lock 0.2.68 (.venv). Run `uv sync`.``
+message. An unreadable lock or venv is one warning line. A failing check still blocks.
+
 The recipe runs pytest with `-n auto --dist loadfile` when xdist imports and
 warns and runs serially otherwise; move any fixed-path fixture (`.db`,
-`.sqlite`, `/tmp/<name>`) to `tmp_path_factory` before a repo opts in.
+`.sqlite`, `/tmp/<name>`) to a `tmp_path` fixture (function-scoped tests) or `tmp_path_factory` (shared fixtures only) before a repo opts in.
 
 The hook runs `bash -c`, not a login shell, so conda must be sourced
 explicitly in `setup`.
@@ -651,7 +726,7 @@ The rules:
 
 Hygiene and verify stay opt-in per repo. A repo must be listed in `~/.claude/hygiene-repos.json` or `~/.claude/verify-repos.json` for the step to run. `"hygiene": true` in the block does not add a repo to either list. Setting it to `false` switches the step off even for a listed repo.
 
-Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. Repo files live in `<repo>/.claude/`.
+Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. The exception is `hygiene-repos.json`: `post-edit-complexity.js`, `lib/complexity.js`, `pre-commit-hygiene.js` and `pre-commit-review.js` always read `~/.claude/hygiene-repos.json`, whatever `$CLAUDE_CONFIG_DIR` says. Each checks the `HYGIENE_REPOS_CONFIG` environment override first. Repo files live in `<repo>/.claude/`.
 
 | Area | Guard | Steps | Alias (still works) |
 |---|---|---|---|
@@ -668,6 +743,8 @@ Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. Repo file
 | `standalone` | no | `cache-ttl` | `touch ~/.claude/sdlc-cache-ttl.disabled`. The hook then only warns. |
 | `standalone` | no | `marketplace-autoupdate` | `touch ~/.claude/sdlc-autoupdate.disabled`, or set `"autoUpdate": false` on the marketplace entry. See [Auto-update](#auto-update). |
 | `standalone` | no | `session-instructions` | None. |
+| `standalone` | no | `post-edit-complexity` | `/sdlc:steps off post-edit-complexity`. It is opt-in: it runs only in repos listed in `~/.claude/hygiene-repos.json`, and prints a note for each over-limit function on the lines an edit touched. |
+| `standalone` | no | `code-shape-guidance` | `/sdlc:steps off code-shape-guidance`. It is opt-in: the session-start hook adds a four-line complexity note only in repos listed in `~/.claude/hygiene-repos.json`. |
 | Status line | n/a | the installed `statusLine` key | `/sdlc:statusline remove`, or edit `statusLine` out of `settings.json`. Not a `steps` block entry. |
 | Everything | n/a | the whole plugin | `/plugin disable sdlc@sdlc-claude-skills`. This switches off every hook, skill and command. |
 

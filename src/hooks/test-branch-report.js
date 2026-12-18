@@ -28,9 +28,10 @@ const NONE_OK = 'None found, checked: lib/a.js, lib/b.js, test-a.js';
 //   extra: string, text placed after the sections and before the trailer.
 //   trailer: string, the trailer line, or null for none.
 //   head: string, text placed above the first heading.
+//   notRead: string | null, the Not read section appended unless extra already has one; null leaves it out.
 // Returns:
 //   string: a report.
-function build({ bodies = {}, omit = [], repeat = [], extra = '', trailer = 'BRANCH_GATE: PASS', head = '' } = {}) {
+function build({ bodies = {}, omit = [], repeat = [], extra = '', trailer = 'BRANCH_GATE: PASS', head = '', notRead = '## Not read\nNone' } = {}) {
     const out = [head];
     for (let n = 1; n <= 7; n++) {
         if (omit.includes(n)) continue;
@@ -38,6 +39,7 @@ function build({ bodies = {}, omit = [], repeat = [], extra = '', trailer = 'BRA
         for (let i = 0; i < times; i++) out.push('## Q' + n + ' question', bodies[n] === undefined ? EVIDENCE : bodies[n], '');
     }
     out.push(extra);
+    if (notRead !== null && !/^## not read/im.test(extra)) out.push(notRead);
     if (trailer !== null) out.push(trailer);
     return out.join('\n');
 }
@@ -93,6 +95,52 @@ const counts = parseReport(build({ extra: '### F1 CONFIRMED CRITICAL\na\n### F2 
 check('counts', counts.confirmed === 2 && counts.plausible === 1 && counts.blocking === 1,
     JSON.stringify([counts.confirmed, counts.plausible, counts.blocking]));
 check('none-found kind', parseReport(build({ bodies: { 4: NONE_OK } })).sections[3].kind === 'none-found', 'kind not none-found');
+
+// Findings and the Not read section.
+console.log('findings and not-read:');
+const F_TWO = '### F1 CONFIRMED IMPORTANT Slow loop\nSee src/a.js:12 for it.\n### F2 PLAUSIBLE ADVISORY Naming\nNo location given.';
+const findingsRows = [
+    ['two findings, evidence and null', build({ extra: F_TWO }),
+        r => r.findings.length === 2 && r.findings[0].evidence === 'src/a.js:12' && r.findings[1].evidence === null
+            && r.findings[0].id === 'F1' && r.findings[0].status === 'CONFIRMED' && r.findings[0].severity === 'IMPORTANT' && r.findings[0].title === 'Slow loop'],
+    ['Not read with two bullets fails', build({ extra: '## Not read\n- src/x.js\n- src/y.js' }),
+        r => r.verdict === 'FAIL' && r.notRead.length === 2 && r.problems.some(p => /2 changed files were not read/.test(p))],
+    ['Not read with one bullet is singular', build({ extra: '## Not read\n- src/x.js' }),
+        r => r.problems.some(p => /1 changed file was not read/.test(p))],
+    ['empty Not read fails closed', build({ extra: '## Not read\n' }),
+        r => r.verdict === 'FAIL' && r.problems.some(p => /Not read section is empty/.test(p))],
+    ['missing Not read fails closed', build({ notRead: null }),
+        r => r.verdict === 'FAIL' && r.problems.some(p => /no ## Not read/.test(p))],
+    ['Not read heading with a suffix still lists bullets', build({ extra: '## Not read (none)\n- src/x.js' }),
+        r => r.verdict === 'FAIL' && r.notRead.length === 1 && r.notRead[0] === 'src/x.js'],
+    ['Not read heading is case-insensitive with any suffix', build({ extra: '## NOT READ: files\n- src/x.js' }),
+        r => r.verdict === 'FAIL' && r.notRead.length === 1],
+    ['Not read None leaves the verdict', build({ extra: '## Not read\nNone.' }),
+        r => r.verdict === 'PASS' && r.notRead.length === 0],
+    ...['`None`', '**None**', '- None', '- `None`', 'None (every file read whole)', 'none'].map(b => [
+        'Not read ' + b + ' is empty', build({ extra: '## Not read\n' + b }),
+        r => r.verdict === 'PASS' && r.notRead.length === 0]),
+    ['Not read None next to a real bullet keeps the bullet', build({ extra: '## Not read\n- None\n- src/x.js' }),
+        r => r.notRead.length === 1 && r.notRead[0] === 'src/x.js'],
+    ['group pass without Seams fails', build({ extra: '## Seams deferred\n- src/q.js' }), r => r.verdict === 'FAIL' && r.problems.some(p => /## Seams/.test(p)), { group: true }],
+    ['group pass with Seams passes', build({ extra: '## Seams\nsrc/a.js:3 -> src/b.js:9' }), r => r.verdict === 'PASS', { group: true }],
+    ['group Seams None found with two items passes', build({ extra: '## Seams\nNone found, checked: src/a.js calls, src/b.js imports' }), r => r.verdict === 'PASS', { group: true }],
+    ['group empty Seams fails', build({ extra: '## Seams\n## Not read\nNone' }), r => r.verdict === 'FAIL' && r.problems.some(p => /Seams section has no/.test(p)), { group: true }],
+    ['group prose-only Seams fails', build({ extra: '## Seams\nNothing leaves the group.' }), r => r.verdict === 'FAIL' && r.problems.some(p => /Seams section has no/.test(p)), { group: true }],
+    ['group Seams None found with one item fails', build({ extra: '## Seams\nNone found, checked: src/a.js' }), r => r.verdict === 'FAIL', { group: true }],
+    ['empty Seams without group is fine', build({ extra: '## Seams\n' }), r => r.verdict === 'PASS'],
+    ['Not read "- None found" is empty', build({ extra: '## Not read\n- None found' }), r => r.verdict === 'PASS' && r.notRead.length === 0],
+    ['Not read "None found, checked: a, b" is empty', build({ extra: '## Not read\nNone found, checked: a.js, b.js' }), r => r.verdict === 'PASS' && r.notRead.length === 0],
+    ['non-group pass needs no Seams', build(), r => r.verdict === 'PASS'],
+    ['Not read prose without bullets fails closed', build({ extra: '## Not read\nI could not open some files.' }),
+        r => r.verdict === 'FAIL' && r.problems.some(p => /Not read/.test(p))],
+];
+for (const [name, report, ok, opts] of findingsRows) {
+    const got = parseReport(report, opts);
+    check(name, ok(got), JSON.stringify([got.verdict, got.findings, got.notRead, got.problems]));
+}
+const near = parseReport(build({ bodies: { 3: 'see workflow:57' } }));
+check('near-miss evidence is quoted in the problem', near.problems.some(p => /Q3/.test(p) && p.includes('workflow:57')), JSON.stringify(near.problems));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

@@ -643,6 +643,104 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# ruff-sonar-class: the example entry selects the eight rules without fixing,
+# and its filter (tools/ruff-staged-lines.js) keeps only findings on staged lines.
+# ---------------------------------------------------------------------------
+TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../tools" && pwd)"
+SONAR_CMD=$(node -e '
+const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const r = Object.values(c.repos)[0].checks.find((k) => k.name === "ruff-sonar-class");
+process.stdout.write(r ? r.command : "");' "$EXAMPLE_CFG")
+SONAR_OK=1
+ORDER_OK=$(node -e '
+const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const n = Object.values(c.repos)[0].checks.map((k) => k.name);
+process.stdout.write(n.indexOf("ruff-sonar-class") >= 0 && n.indexOf("ruff-sonar-class") < n.indexOf("ruff-check") ? "1" : "0");' "$EXAMPLE_CFG")
+[ "$ORDER_OK" = "1" ] || { SONAR_OK=0; echo "  ruff-sonar-class is not before ruff-check"; }
+for want in "--no-fix" "--force-exclude" "--output-format json" "lint.mccabe.max-complexity = 15" \
+    "SIM117,C420,C901,PLR0911,PLR0912,PLR0915,PT018,PT011"; do
+    case "$SONAR_CMD" in *"$want"*) ;; *) SONAR_OK=0; echo "  command lacks: $want";; esac
+done
+case "$SONAR_CMD" in *"--fix"*) SONAR_OK=0; echo "  command has --fix";; esac
+if [ "$SONAR_OK" -eq 1 ]; then
+    echo "PASS: example config ruff-sonar-class uses --no-fix and the eight rules"
+    PASS=$((PASS + 1))
+else
+    echo "FAIL: example config ruff-sonar-class uses --no-fix and the eight rules"
+    FAIL=$((FAIL + 1))
+fi
+
+SREPO2="$TMPROOT/sonar-class"
+git init -q "$SREPO2"
+mkdir -p "$SREPO2/pkg"
+printf 'def test_old():\n    assert a and b\n' > "$SREPO2/pkg/test_m.py"
+(cd "$SREPO2" && git add -A && git -c user.name=t -c user.email=t@t commit -q -m base)
+printf 'def test_old():\n    assert a and b\n\n\ndef test_new():\n    assert c and d\n' > "$SREPO2/pkg/test_m.py"
+(cd "$SREPO2" && git add -A)
+# A fake ruff reports both composite asserts (lines 2 and 6) as ruff's JSON does.
+cat > "$FAKEBIN/ruff" <<'EOF'
+#!/usr/bin/env bash
+printf '[{"code":"PT018","message":"composite","filename":"%s/pkg/test_m.py","location":{"row":2,"column":5}},{"code":"PT018","message":"composite","filename":"%s/pkg/test_m.py","location":{"row":6,"column":5}}]' "$PWD" "$PWD"
+exit 1
+EOF
+chmod +x "$FAKEBIN/ruff"
+RUN_CMD="${SONAR_CMD//\/path\/to\/sdlc-claude-skills\/tools/$TOOLS_DIR}"
+set +e
+SONAR_OUT=$(cd "$SREPO2" && STAGED_PY="pkg/test_m.py" PATH="$FAKEBIN:$PATH" bash -c "set -euo pipefail; $RUN_CMD" 2>&1)
+SONAR_RC=$?
+set -e
+if [ "$SONAR_RC" -ne 0 ] && grep -q "test_m.py:6" <<<"$SONAR_OUT" && ! grep -q "test_m.py:2:" <<<"$SONAR_OUT"; then
+    echo "PASS: ruff-sonar-class reports only findings on staged lines"
+    PASS=$((PASS + 1))
+else
+    echo "FAIL: ruff-sonar-class reports only findings on staged lines (rc=$SONAR_RC): $SONAR_OUT"
+    FAIL=$((FAIL + 1))
+fi
+
+# ---------------------------------------------------------------------------
+# lockDrift: a mismatch approves with a warning; a failing check still blocks;
+# the marker path still warns.
+# ---------------------------------------------------------------------------
+DREPO="$TMPROOT/drift-repo"
+git init -q "$DREPO"
+printf '[[package]]\nname = "qdspy"\nversion = "0.2.68"\n' > "$DREPO/uv.lock"
+mkdir -p "$DREPO/.venv/lib/python3.12/site-packages/qdspy-0.2.57.dist-info"
+printf 'x\n' > "$DREPO/a.txt"
+git -C "$DREPO" add a.txt
+DTOP="$(git -C "$DREPO" rev-parse --show-toplevel)"
+write_drift_cfg() {
+    cat > "$TMPROOT/cfg-drift.json" <<EOF
+{ "version": 1, "repos": { "$DTOP": {
+  "shell": "bash", "setup": [],
+  "checks": [ { "name": "drift-check", "command": "$1" } ],
+  "lockDrift": [ { "lock": "uv.lock", "venv": ".venv", "packages": ["qdspy"] } ],
+  "timeoutMs": 10000 } } }
+EOF
+}
+write_drift_cfg true
+OUT=$(run_hook "$TMPROOT/cfg-drift.json" "$DREPO" "git commit -m test")
+check "lockDrift mismatch approves with a warning" "$OUT" "approve"
+if grep -q "PRE_COMMIT_HYGIENE warning: qdspy: installed 0.2.57, uv.lock 0.2.68" <<<"$OUT" && grep -q 'uv sync' <<<"$OUT" && ! grep -q '"deny"' <<<"$OUT"; then
+    echo "PASS: lockDrift warning carries the line and uv sync"
+    PASS=$((PASS + 1))
+else
+    echo "FAIL: lockDrift warning missing: $OUT"
+    FAIL=$((FAIL + 1))
+fi
+OUT=$(run_hook "$TMPROOT/cfg-drift.json" "$DREPO" "git commit -m test")
+if grep -q "PRE_COMMIT_HYGIENE warning" <<<"$OUT"; then
+    echo "PASS: lockDrift warns on the marker path too"
+    PASS=$((PASS + 1))
+else
+    echo "FAIL: lockDrift silent on the marker path: $OUT"
+    FAIL=$((FAIL + 1))
+fi
+rm -f "$DREPO/.git/.claude-last-hygiene"
+write_drift_cfg false
+OUT=$(run_hook "$TMPROOT/cfg-drift.json" "$DREPO" "git commit -m test")
+check "lockDrift plus a failing check still blocks" "$OUT" "block"
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 echo ""

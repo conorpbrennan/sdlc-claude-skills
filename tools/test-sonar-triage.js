@@ -379,6 +379,74 @@ async function testMark() {
     fake.close();
 }
 
+// Token from .env, accept with a comment, and no token in any output.
+async function testEnvTokenAndAccept() {
+    console.log('env token and accept');
+    const fake = await startFake(() => ({ status: 200, json: { issue: {} } }));
+    const envName = 'SONAR_TEST_API_KEY';
+    const userCfg = path.join(os.tmpdir(), `sonar-user-${process.pid}.json`);
+    fs.writeFileSync(userCfg, JSON.stringify({ sonar: { tokenEnv: envName } }));
+    const env = { SDLC_REVIEW_CONFIG_USER: userCfg };
+    const outputs = [];
+    const run = async (args, repo) => { const r = await runCli(args, env, os.tmpdir()); outputs.push(r.stdout + r.stderr); return r; };
+
+    const repo = makeRepo(fake.url, {});
+    fs.writeFileSync(path.join(repo, '.env'), `OTHER_SECRET=other_value_zzz\nexport ${envName}="${TOKEN}"\n`);
+    const res = await run(['mark', 'K1', '--yes', '--repo', repo]);
+    const req = fake.requests[0] || {};
+    ok('token read from .env when the env var is unset; sent only in Authorization',
+        res.status === 0 && req.auth === `Bearer ${TOKEN}` && !req.url.includes(TOKEN) && !req.body.includes(TOKEN), { res, req });
+
+    const before = fake.requests.length;
+    execFileSync('git', ['add', '-f', '.env'], { cwd: repo });
+    const tracked = await run(['mark', 'K1', '--yes', '--repo', repo]);
+    ok('tracked .env is refused with exit 2 and no request',
+        tracked.status === 2 && fake.requests.length === before && tracked.stderr.includes(envName) && /tracked/.test(tracked.stderr), tracked);
+
+    const repo2 = makeRepo(fake.url, {});
+    fs.writeFileSync(path.join(repo2, '.env'), `${envName}=${TOKEN}\n`);
+    const start = fake.requests.length;
+    const acc = await run(['mark', 'K2', '--as', 'accept', '--comment', 'ok by design', '--yes', '--repo', repo2]);
+    const [r1, r2] = fake.requests.slice(start);
+    ok('mark --as accept --comment posts add_comment then do_transition',
+        acc.status === 0 && r1 && r2 && r2.url === '/api/issues/do_transition' && r2.body === 'issue=K2&transition=accept'
+        && r1.url === '/api/issues/add_comment' && r1.body === 'issue=K2&text=ok+by+design', { acc, r1, r2 });
+
+    const dry = await run(['mark', 'K3', '--as', 'accept', '--repo', repo2]);
+    ok('mark without --yes sends no request', dry.status === 2 && fake.requests.length === start + 2, dry);
+
+    ok('no output line contains the token', outputs.every(o => !o.includes(TOKEN)), outputs.length);
+    fs.unlinkSync(userCfg);
+    fake.close();
+}
+
+// mark --comment: a failed step can be retried with the same command.
+async function testMarkRetry() {
+    console.log('mark retry');
+    const state = { commentFails: true, transitionFails: false };
+    const fake = await startFake(req => {
+        if (req.url === '/api/issues/add_comment' && state.commentFails) return { status: 500, json: {} };
+        if (req.url === '/api/issues/do_transition' && state.transitionFails) return { status: 500, json: {} };
+        return { status: 200, json: { issue: {} } };
+    });
+    const repo = makeRepo(fake.url, {});
+    const env = { ...ISOLATED_ENV, [TOKEN_ENV]: TOKEN };
+    const args = ['mark', 'K1', '--comment', 'why', '--yes', '--repo', repo];
+    const urls = () => fake.requests.map(r => r.url);
+    const first = await runCli(args, env, os.tmpdir());
+    ok('comment 500: exit 1, transition not sent',
+        first.status === 1 && !urls().includes('/api/issues/do_transition'), { first, urls: urls() });
+    state.commentFails = false;
+    state.transitionFails = true;
+    const second = await runCli(args, env, os.tmpdir());
+    ok('comment ok, transition 500: exit 1', second.status === 1, second);
+    state.transitionFails = false;
+    const third = await runCli(args, env, os.tmpdir());
+    ok('retry with the same command succeeds and sets the transition',
+        third.status === 0 && urls().filter(u => u === '/api/issues/do_transition').length === 2, { third, urls: urls() });
+    fake.close();
+}
+
 (async () => {
     testPure();
     await testFetch();
@@ -389,6 +457,8 @@ async function testMark() {
     await testFpShape();
     await testRecordFp();
     await testMark();
+    await testEnvTokenAndAccept();
+    await testMarkRetry();
     console.log(`\nResults: ${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
 })();

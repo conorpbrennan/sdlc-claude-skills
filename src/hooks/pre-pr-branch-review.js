@@ -61,6 +61,7 @@ process.on('uncaughtException', (e) => {
 const fs = require('fs');
 
 const { isPrCreate } = require('./lib/pr-command');
+const { resolveBranchReview } = require('./lib/review-config');
 const { STATE, RECIPE_TAG, readBranch, resolveBase, markerRecipe, checkFresh } = require('./lib/branch-review');
 const reposConfig = require('./lib/branch-repos-config');
 const { locateRepo } = require('./lib/git-read');
@@ -117,10 +118,11 @@ function report(state, detail, fix, mode) {
 //   toplevel: string, the repository's git toplevel.
 //   markerFile: string, the marker path.
 //   baseRef: string, the resolved base ref.
+//   excludes: string[], the branchReview.excludePaths patterns.
 // Returns:
 //   string: the fix text with the recipe on its own line.
-function recipeFix(toplevel, markerFile, baseRef) {
-    const recipe = markerRecipe({ toplevel, markerPath: markerFile, base: baseRef, tag: RECIPE_TAG });
+function recipeFix(toplevel, markerFile, baseRef, excludes) {
+    const recipe = markerRecipe({ toplevel, markerPath: markerFile, base: baseRef, tag: RECIPE_TAG, excludes });
     return 'Fix: run ' + cmd(REVIEW_COMMAND) + '. When it passes, record the marker with this command. ' +
         ROUND_NOTE + '\n' + recipe;
 }
@@ -181,9 +183,10 @@ if (base.ref === null) emit(report(STATE_NO_BASE, base.error, FIX_NO_BASE, mode)
 // 8. Fresh approves; any other state is a notice or a block.
 const markerFile = markerPaths(toplevel).branch;
 if (!markerFile) emit(report(STATE.ERROR, 'Could not locate the marker path.', FIX_ERROR, mode));
-const result = checkFresh({ cwd: toplevel, base: base.ref, markerFile });
+const excludes = resolveBranchReview({ repoRoot: toplevel }).excludePaths;
+const result = checkFresh({ cwd: toplevel, base: base.ref, markerFile, excludes });
 if (result.state === STATE.FRESH) approve();
 let fix = FIX_ERROR;
-if (result.state === STATE.MISSING || result.state === STATE.STALE) fix = recipeFix(toplevel, markerFile, base.ref);
+if (result.state === STATE.MISSING || result.state === STATE.STALE) fix = recipeFix(toplevel, markerFile, base.ref, excludes);
 if (result.state === STATE.EMPTY) fix = FIX_EMPTY;
 emit(report(result.state, result.detail, fix, mode));

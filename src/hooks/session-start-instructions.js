@@ -43,8 +43,11 @@
 //     file names), so the test copies lib/ beside the hook it runs against a
 //     scratch instructions/ directory. mainModel is still read here directly with
 //     minimal validation.
-//   - Four steps (lib/steps.js) gate the parts, resolved once in build() before any
-//     effect: session-instructions (the four sections), main-model (the model
+//   - Opt-in code-shape block: after the sections, when step code-shape-guidance
+//     is on and isHygieneRepo(cwd) holds (lib/complexity.js; it reads
+//     HYGIENE_REPOS_CONFIG or ~/.claude/hygiene-repos.json). Not in SECTIONS.
+//   - Five steps (lib/steps.js) gate the parts, resolved once in build() before any
+//     effect: code-shape-guidance (the opt-in code-shape block), session-instructions (the four sections), main-model (the model
 //     line and the settings "model" write), cache-ttl (the promptCacheTtl write;
 //     off by the opt-out file alias it still warns, off by the config block it is
 //     silent) and marketplace-autoupdate (the autoUpdate write). An off step
@@ -55,6 +58,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const { isHygieneRepo } = require('./lib/complexity');
 const { stepStates, configDir, CACHE_TTL_OPT_OUT, AUTO_UPDATE_OPT_OUT, SOURCE_ALIAS } = require('./lib/steps');
 
 const INSTRUCTIONS_DIR = path.join(__dirname, '..', '..', 'instructions');
@@ -124,7 +128,18 @@ const KNOWN_MARKETPLACES_FILE = path.join('plugins', 'known_marketplaces.json');
 const BACKUP_SUFFIX_AUTO_UPDATE = '-pre-sdlc-autoupdate';
 const DEFAULTS_FILE = path.join(__dirname, '..', '..', 'defaults', REVIEW_CONFIG_NAME);
 
-const STEP_IDS = ['session-instructions', 'main-model', 'cache-ttl', 'marketplace-autoupdate'];
+const STEP_CODE_SHAPE = 'code-shape-guidance';
+const STEP_IDS = ['session-instructions', 'main-model', 'cache-ttl', 'marketplace-autoupdate', STEP_CODE_SHAPE];
+
+// The opt-in code-shape block (at most 5 lines). Not in SECTIONS: that list is
+// switched by session-instructions. The limit 15 is the default maxComplexity;
+// the config value is not read here.
+const CODE_SHAPE_BLOCK = [
+    'Code shape: every function stays at most 15 complexity.',
+    'Split by named intent, not by line count.',
+    'When a function is near the limit (score 12 or more), pin it with a passing test, extract a helper, then add the branch.',
+    'When the post-edit-complexity step is on, a hook reports functions over the limit after each save.',
+].join('\n');
 const STDERR_PREFIX = 'session-start-instructions: ';
 
 const FIX = 'Fix: run `./uninstall.sh` from a checkout of the pre-plugin toolchain or of ' +
@@ -440,7 +455,7 @@ function readSection(name) {
     }
 }
 
-// The four step states, in one resolver call. Warnings go to stderr, one line
+// The five step states, in one resolver call. Warnings go to stderr, one line
 // each (stdout is the hook's JSON).
 //
 // Args:
@@ -457,6 +472,22 @@ function resolveSteps(cwd) {
         const on = {};
         for (const id of STEP_IDS) on[id] = { id, on: true, source: 'default' };
         return on;
+    }
+}
+
+// The code-shape block when its step is on and the session repo is opted in
+// through hygiene-repos.json (isHygieneRepo). Never throws.
+//
+// Args:
+//     states: The step states from resolveSteps.
+//     cwd: The session's working directory.
+// Returns:
+//     An array holding the block, or an empty array.
+function codeShapeParts(states, cwd) {
+    try {
+        return states[STEP_CODE_SHAPE].on && isHygieneRepo(cwd) ? [CODE_SHAPE_BLOCK] : [];
+    } catch (e) {
+        return [];
     }
 }
 
@@ -490,6 +521,7 @@ function build() {
         } catch (e) { /* a failed check yields no lines */ }
     }
     const parts = states['session-instructions'].on ? SECTIONS.map(readSection) : [];
+    parts.push(...codeShapeParts(states, cwd));
     parts.unshift(...autoUpdate);
     parts.unshift(...model);
     if (ttl) parts.unshift(ttl);

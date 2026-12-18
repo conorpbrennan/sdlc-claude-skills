@@ -28,6 +28,11 @@
     "project-specific `features/` prefix in a shared library silently un-gated",
     "every Cucumber suite, whose step definitions live there.",
     "",
+    "A commit with a trailer 'Refactor: <reason>; covered by <test path>[::name]'",
+    "passes no_tests when each named test file is in HEAD and unchanged in the",
+    "commit. With the review step on, it always gets the full review. Set declared_refactor to false to",
+    "turn this off.",
+    "",
     "Two ways to exempt a repository:",
     "  1. touch <repo>/.claude/tdd-mandate.disabled  -- visible in the tree, and",
     "     the same convention as .claude/feature-tracking.disabled;",
@@ -39,6 +44,7 @@
     "that will not parse does NOT disable the mandate: a typo here must not",
     "silently switch off gating everywhere."
   ],
+  "declared_refactor": true,
   "exempt_repos": [],
   "exempt_paths": []
 }
