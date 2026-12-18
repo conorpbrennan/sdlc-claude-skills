@@ -71,6 +71,38 @@
 
 ## History
 
+- 2026-12-18 `4b2c972` — sdlc-review-loop-fixes: fix the round-3 branch review findings
+  - .claude-plugin/plugin.json
+  - .claude/hygiene-repos.json.example
+  - README.md
+  - agents/sonar-reader.md
+  - commands/commit-prep.md
+  - hooks/hooks.json
+  - instructions/tdd-mandate-snippet.md
+  - skills/branch-review-run/SKILL.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - skills/code-review-pre-commit/SKILL.md
+  - skills/plan-spec/reference.md
+  - src/hooks/branch-review-cli.js
+  - src/hooks/lib/branch-report.js
+  - src/hooks/lib/tdd-order.js
+  - src/hooks/lib/verify-preflight.js
+  - src/hooks/post-edit-complexity.js
+  - src/hooks/pre-commit-review.js
+  - src/hooks/session-start-instructions.js
+  - src/hooks/test-branch-report.js
+  - src/hooks/test-branch-review-cli.js
+  - src/hooks/test-complexity.js
+  - src/hooks/test-pre-commit-review.js
+  - src/hooks/test-session-start-instructions.js
+  - src/hooks/test-tdd-mandate.js
+  - src/hooks/test-verify-preflight.js
+  - src/test-branch-review-skill.js
+  - src/test-plugin-layout.js
+  - tools/ruff-staged-lines.js
+  - tools/sonar-triage.js
+  - tools/test-ruff-staged-lines.js
+
 - 2026-12-18 `730e087` — sdlc-review-loop-fixes: fix the round-2 branch review findings
   - .claude-plugin/plugin.json
   - README.md
