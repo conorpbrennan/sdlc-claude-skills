@@ -4,6 +4,8 @@
 //
 //   node tools/sonar-triage.js fetch --pr <n> [--repo <path>]
 //   node tools/sonar-triage.js record-fp <rule> --reason "<text>" [--repo <path>]
+//   node tools/sonar-triage.js set-token   (token on stdin; stored in ~/.claude/sonar-token, mode 600)
+//   node tools/sonar-triage.js clear-token   (deletes the stored token)
 //   node tools/sonar-triage.js mark <issueKey> [--as falsepositive|accept] [--comment "<text>"] --yes [--repo <path>]
 //
 // Each subcommand prints one JSON line to stdout; errors go to stderr. Sonar's error text is
@@ -11,8 +13,9 @@
 // is scrubbed as one string, so a token in any issue field or key cannot reach the output.
 // Exit 0 ok, 1 Sonar returned an error status or was unreachable, 2 usage, config or
 // missing-token error. The token is read only from the environment variable named by
-// the `sonar.tokenEnv` config key (default SONAR_TOKEN), else from the one line
-// NAME=value of <repo>/.env when that file is not tracked by git. It is sent only in the
+// the `sonar.tokenEnv` config key (default SONAR_TOKEN, then SONAR_API_KEY), else from the one line
+// NAME=value of <repo>/.env when that file is not tracked by git, else from the token
+// stored by `set-token` (~/.claude/sonar-token, or $SDLC_SONAR_TOKEN_FILE). It is sent only in the
 // Authorization header. It is never printed, logged or put in a URL.
 // `mark --comment` posts the comment, then the transition, so a failed step is retried with the
 // same command. If the comment lands and the transition fails, the retry posts the comment again:
@@ -22,6 +25,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { fpDocProblem, groupIssues, isPlainObject, mergeFalsePositive, parseEnvValue, parseProperties, redact, scrub, snippetAround } = require('./lib/sonar.js');
@@ -33,6 +37,8 @@ const EXIT_USAGE = 2;
 const CMD_FETCH = 'fetch';
 const CMD_RECORD_FP = 'record-fp';
 const CMD_MARK = 'mark';
+const CMD_SET_TOKEN = 'set-token';
+const CMD_CLEAR_TOKEN = 'clear-token';
 const FLAG_REPO = '--repo';
 const FLAG_PR = '--pr';
 const FLAG_REASON = '--reason';
@@ -51,6 +57,12 @@ const TRANSITIONS = [TRANSITION_FP, TRANSITION_ACCEPT];
 const FLAG_AS = '--as';
 const FLAG_COMMENT = '--comment';
 const ENV_FILE = '.env';
+const DEFAULT_TOKEN_ENV = 'SONAR_TOKEN';
+const FALLBACK_TOKEN_ENV = 'SONAR_API_KEY';
+const TOKEN_FILE_ENV = 'SDLC_SONAR_TOKEN_FILE';
+const TOKEN_FILE_PARTS = ['.claude', 'sonar-token'];
+const TOKEN_FILE_MODE = 0o600;
+const TOKEN_DIR_MODE = 0o700;
 const PROPS_FILE = 'sonar-project.properties';
 const PROP_URL = 'sonar.host.url';
 const PROP_PROJECT = 'sonar.projectKey';
@@ -63,6 +75,7 @@ const QUERY_SEP = '?';
 const TOKEN_ENV_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const TOKEN_PREFIX_RE = /^(squ_|sqp_|sqa_)/i;
 const GENERIC_TOKEN_ENV = 'the variable named by sonar.tokenEnv is not set';
+const SET_TOKEN_HINT = `To store a token for every project, run: ${CMD_SET_TOKEN} (it reads the token from stdin)`;
 const BAD_RESPONSE = 'Sonar returned an unexpected response';
 const GIT_LS_FILES = ['ls-files', '--error-unmatch', ENV_FILE];
 const ALLOWED_PROTOCOLS = ['http:', 'https:'];
@@ -112,20 +125,54 @@ function envIsTracked(root) {
     }
 }
 
-// Reads the token: the environment variable first, else the one line NAME=value of <root>/.env.
-// Args: root (string, repo root), tokenEnv (string, the variable name).
-// Returns: string, the trimmed token or '' when neither source has it.
-// Throws UsageError (names the variable, never a value) when .env would be read but git tracks it.
+// The token names to try, in order. The default name SONAR_TOKEN is followed by SONAR_API_KEY;
+// a name the owner set in the user file is used alone.
+// Args: tokenEnv (string, the configured variable name). Returns: string[].
+function tokenNames(tokenEnv) {
+    return tokenEnv === DEFAULT_TOKEN_ENV ? [tokenEnv, FALLBACK_TOKEN_ENV] : [tokenEnv];
+}
+
+// Where the stored token lives: $SDLC_SONAR_TOKEN_FILE, else ~/.claude/sonar-token.
+// Returns: string, an absolute path.
+function storedTokenPath() {
+    return process.env[TOKEN_FILE_ENV] || path.join(os.homedir(), ...TOKEN_FILE_PARTS);
+}
+
+// Reads the stored token.
+// Returns: string, the trimmed token or '' when the file is absent or unreadable.
+function readStoredToken() {
+    try { return fs.readFileSync(storedTokenPath(), 'utf8').trim(); } catch (e) { return ''; }
+}
+
+// Reads the token, first hit wins: each name's environment variable, then the one line NAME=value
+// of <root>/.env, then the token stored by `set-token`.
+// Args: root (string, repo root), tokenEnv (string, the configured variable name).
+// Returns: string, the trimmed token or '' when no source has it.
+// Throws UsageError (names the variable, never a value) when .env would be read but git tracks it
+// and no stored token exists.
 function readToken(root, tokenEnv) {
-    const fromEnv = (process.env[tokenEnv] || '').trim();
-    if (fromEnv) return fromEnv;
-    const file = path.join(root, ENV_FILE);
-    if (!fs.existsSync(file)) return '';
-    const printable = TOKEN_ENV_NAME_RE.test(tokenEnv) && !TOKEN_PREFIX_RE.test(tokenEnv);
-    if (envIsTracked(root)) {
-        throw new UsageError(`${ENV_FILE} is tracked by git, so ${printable ? tokenEnv : 'the token'} is not read from it; untrack it or export the variable`);
+    const names = tokenNames(tokenEnv);
+    for (const name of names) {
+        const fromEnv = (process.env[name] || '').trim();
+        if (fromEnv) return fromEnv;
     }
-    return parseEnvValue(fs.readFileSync(file, 'utf8'), tokenEnv).trim();
+    let trackedError = null;
+    if (fs.existsSync(path.join(root, ENV_FILE))) {
+        const printable = TOKEN_ENV_NAME_RE.test(tokenEnv) && !TOKEN_PREFIX_RE.test(tokenEnv);
+        if (envIsTracked(root)) {
+            trackedError = new UsageError(`${ENV_FILE} is tracked by git, so ${printable ? tokenEnv : 'the token'} is not read from it; untrack it or export the variable`);
+        } else {
+            const text = fs.readFileSync(path.join(root, ENV_FILE), 'utf8');
+            for (const name of names) {
+                const value = parseEnvValue(text, name).trim();
+                if (value) return value;
+            }
+        }
+    }
+    const stored = readStoredToken();
+    if (stored) return stored;
+    if (trackedError) throw trackedError;
+    return '';
 }
 
 // Resolves url, project key and token for a repo.
@@ -164,7 +211,7 @@ function loadSettings(repo, needProject) {
     if (!token) {
         // The name comes from the user file and could itself be a pasted token: print it only when it looks like a name.
         const printable = TOKEN_ENV_NAME_RE.test(cfg.tokenEnv) && !TOKEN_PREFIX_RE.test(cfg.tokenEnv);
-        throw new UsageError(printable ? `environment variable ${cfg.tokenEnv} is not set (and not in ${ENV_FILE}); it must hold the Sonar token` : GENERIC_TOKEN_ENV);
+        throw new UsageError(printable ? `environment variable ${cfg.tokenEnv} is not set (and not in ${ENV_FILE} or the stored token); it must hold the Sonar token. ${SET_TOKEN_HINT}` : `${GENERIC_TOKEN_ENV}. ${SET_TOKEN_HINT}`);
     }
     return { url: url.replace(/\/+$/, ''), origin, projectKey, token };
 }
@@ -309,7 +356,46 @@ async function cmdMark(argv) {
     return { ok: true, issue: positional[0], transition, commented: Boolean(comment) };
 }
 
-const COMMANDS = { [CMD_FETCH]: cmdFetch, [CMD_RECORD_FP]: cmdRecordFp, [CMD_MARK]: cmdMark };
+// set-token subcommand: stores the token from stdin for every project.
+// The token comes from stdin only, so it never reaches a command line or shell history.
+// Args: argv (string[], no arguments allowed).
+// Returns: Promise<{ ok, file }>. Throws UsageError on extra arguments, empty stdin or more than one line.
+async function cmdSetToken(argv) {
+    if (parseFlags(argv, [], []).positional.length) throw new UsageError('this command takes no arguments');
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const token = Buffer.concat(chunks).toString('utf8').trim();
+    // Set before any check so a later error message is scrubbed of this token.
+    activeToken = token;
+    if (!token) throw new UsageError(`${CMD_SET_TOKEN} reads the token from stdin and got nothing`);
+    if (/\s/.test(token)) throw new UsageError(`${CMD_SET_TOKEN} wants one token on one line; stdin held whitespace inside it`);
+    const file = storedTokenPath();
+    try {
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: TOKEN_DIR_MODE });
+        fs.writeFileSync(file, `${token}\n`, { mode: TOKEN_FILE_MODE });
+        fs.chmodSync(file, TOKEN_FILE_MODE);
+    } catch (e) {
+        throw new UsageError(`cannot write ${file}: ${e.code || e.message}`);
+    }
+    return { ok: true, file };
+}
+
+// clear-token subcommand: deletes the stored token.
+// Args: argv (string[], no arguments allowed).
+// Returns: Promise<{ ok, cleared, file }> (cleared is false when nothing was stored). Throws UsageError on extra arguments or a failed delete.
+async function cmdClearToken(argv) {
+    if (parseFlags(argv, [], []).positional.length) throw new UsageError('this command takes no arguments');
+    const file = storedTokenPath();
+    try {
+        fs.unlinkSync(file);
+    } catch (e) {
+        if (e.code === 'ENOENT') return { ok: true, cleared: false, file };
+        throw new UsageError(`cannot delete ${file}: ${e.code || e.message}`);
+    }
+    return { ok: true, cleared: true, file };
+}
+
+const COMMANDS = { [CMD_FETCH]: cmdFetch, [CMD_RECORD_FP]: cmdRecordFp, [CMD_MARK]: cmdMark, [CMD_SET_TOKEN]: cmdSetToken, [CMD_CLEAR_TOKEN]: cmdClearToken };
 
 // Entry point.
 // Args: argv (string[], without node and script).

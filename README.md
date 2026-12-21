@@ -365,13 +365,30 @@ Exit codes: 0 ok, 1 Sonar returned an error or was unreachable, 2 usage, config
 or missing token.
 
 The token. The tool reads the environment variable named by `sonar.tokenEnv`
-(default `SONAR_TOKEN`). If that is empty, it reads the one line `NAME=value`
-for that name from `<repo>/.env`, and no other key of that file. It refuses a
+(default `SONAR_TOKEN`). With the default, it tries `SONAR_API_KEY` next. If both
+are empty, it reads the one line `NAME=value` for those names from
+`<repo>/.env`, and no other key of that file. If the project has none, it uses
+the token stored for all projects (below). A name set in the user file gets no
+fallback. It refuses a
 `.env` that git tracks (exit 2). It sends the token only as a Bearer
 `Authorization` header. It removes the token from every line it prints.
 `sonar.tokenEnv` is read from the user file only. For a repo whose token is
 `SONAR_API_KEY`, set `"sonar": { "tokenEnv": "SONAR_API_KEY" }` in
 `~/.claude/sdlc-review.json`.
+
+Store the token once for every project. Type this in the prompt, with the path to
+`tools/sonar-triage.js`:
+
+```
+! read -rs T && printf '%s' "$T" | node tools/sonar-triage.js set-token
+```
+
+It prompts without echo, reads the token from stdin and writes it to
+`~/.claude/sonar-token` with mode 600. The token never lands in a command line,
+shell history or this chat. To use another file, set `SDLC_SONAR_TOKEN_FILE`. To
+remove the stored token, run `node tools/sonar-triage.js clear-token`. The order is: environment variable,
+then the project's `.env`, then this file. With no token anywhere, the tool exits
+2 and prints the `set-token` command.
 
 The reader. `sdlc:sonar-reader` is read-only. It works on one batch of at most 15
 findings, grouped by rule. A rule with more than 15 findings is split. Batches
@@ -684,7 +701,7 @@ Main-session model. `mainModel` (`haiku`, `sonnet` or `opus`) in `~/.claude/sdlc
   - Round-2 code review.
 - **Keep the main context short.** Every call re-reads the whole conversation. A call at 300K tokens costs far more than one at 100K, and a long session pays that on every turn. When the context reaches about a fifth of the window, run `/sdlc:handoff`, then `/clear`, then resume from the handoff file. Several short sessions cost less than one long one. Orchestrator mode also helps. It keeps the work in sub-agents, so the main context grows slowly. `/sdlc:fit` shows how much of your cost is in calls over 300K.
 - **`sdlc-review.json`** sets the models. Layers, weakest first: built-in defaults, `~/.claude/sdlc-review.json`, `<repo>/.claude/sdlc-review.json`, path rules, then a one-off `--model` on `/sdlc:code-review-pre-commit`. A rule is `{ "paths": [...], "round1": "<model>", "round2": "<model>" }`. Rules from both files apply, and the strongest matching model wins (opus, then sonnet, then haiku). Copy `.claude/sdlc-review.json.example`. Every key is optional.
-- **Keys.** `round1` (default sonnet) and `round2` (default opus) are the models for the first review and for reruns. Round 1 always runs `code-reviewer`. Later rounds run `code-reviewer-deep`. Only the model is configurable. `maxRounds` (default 2) is enforced by the gate, which refuses a marker for a higher round. Show or set it in the user file with `/sdlc:max-rounds [n]` (CLI: `review-config-cli.js max-rounds show | set <n>`). `set` warns when the repo file sets its own `maxRounds`, which wins there. `planReview.source` (opus), `planReview.consistency` (sonnet) and `planReview.cap` (2) steer the `plan-spec` review rounds. `orchestrator.bashNudge` (8) is the nudge threshold below. `sonar.url`, `sonar.projectKey` and `sonar.tokenEnv` (default `SONAR_TOKEN`) steer `/sdlc:sonar-triage`. An empty url and project key fall back to `sonar.host.url` and `sonar.projectKey` in `<repo>/sonar-project.properties`. The token is read from the named environment variable, else from the one line `NAME=value` of `<repo>/.env` (optional `export `, optional quotes). No other key is read. A `.env` that git tracks is refused with exit 2. Example for a repo that keeps the token in a git-ignored `.env`: `"sonar": { "url": "https://sonarqube.us", "projectKey": "<key>", "tokenEnv": "SONAR_API_KEY" }`, with the `tokenEnv` part in the user file. `node tools/sonar-triage.js mark <issue> --as falsepositive|accept [--comment "<text>"] --yes` posts `api/issues/add_comment` first, with a comment, and then `api/issues/do_transition`. Re-running a `mark --comment` that already fully worked posts the comment again and then exits 1, because Sonar rejects a second transition. So after an exit 1 on a re-run, check the issue in Sonar first. Without `--yes` it prints what it would send, exits 2 and sends nothing. Auth is a bearer token (SonarQube or SonarCloud recent enough for it). `sonar.tokenEnv` is read from the user file only (a repo value is ignored with a warning). A cloned repo must not choose which secret is sent to its URL. The gate message names the reviewer and model it expects.
+- **Keys.** `round1` (default sonnet) and `round2` (default opus) are the models for the first review and for reruns. Round 1 always runs `code-reviewer`. Later rounds run `code-reviewer-deep`. Only the model is configurable. `maxRounds` (default 2) is enforced by the gate, which refuses a marker for a higher round. Show or set it in the user file with `/sdlc:max-rounds [n]` (CLI: `review-config-cli.js max-rounds show | set <n>`). `set` warns when the repo file sets its own `maxRounds`, which wins there. `planReview.source` (opus), `planReview.consistency` (sonnet) and `planReview.cap` (2) steer the `plan-spec` review rounds. `orchestrator.bashNudge` (8) is the nudge threshold below. `sonar.url`, `sonar.projectKey` and `sonar.tokenEnv` (default `SONAR_TOKEN`) steer `/sdlc:sonar-triage`. An empty url and project key fall back to `sonar.host.url` and `sonar.projectKey` in `<repo>/sonar-project.properties`. The token is read from the named environment variable (with the default name, `SONAR_API_KEY` is tried next), else from the one line `NAME=value` of `<repo>/.env` (optional `export `, optional quotes), else from the token stored by `set-token` in `~/.claude/sonar-token`. No other key is read. A `.env` that git tracks is refused with exit 2. Example for a repo that keeps the token in a git-ignored `.env`: `"sonar": { "url": "https://sonarqube.us", "projectKey": "<key>", "tokenEnv": "SONAR_API_KEY" }`, with the `tokenEnv` part in the user file. `node tools/sonar-triage.js mark <issue> --as falsepositive|accept [--comment "<text>"] --yes` posts `api/issues/add_comment` first, with a comment, and then `api/issues/do_transition`. Re-running a `mark --comment` that already fully worked posts the comment again and then exits 1, because Sonar rejects a second transition. So after an exit 1 on a re-run, check the issue in Sonar first. Without `--yes` it prints what it would send, exits 2 and sends nothing. Auth is a bearer token (SonarQube or SonarCloud recent enough for it). `sonar.tokenEnv` is read from the user file only (a repo value is ignored with a warning). A cloned repo must not choose which secret is sent to its URL. The gate message names the reviewer and model it expects.
 - **Globs.** `**/*.md` does not match a root-level file such as `README.md`. List `*.md` too, as the example does.
 - **A bad file never blocks**. Invalid JSON or an invalid value is ignored with a one-line warning, and the next layer applies.
 - **`agent-tier-gate.js`** (PreToolUse on `Agent`). An Opus or Fable dispatch needs a `TIER: opus: <category>` line, or it is denied. The category is plan writing, plan source review, fail triage, or user asked (the last raises a confirm prompt). Plan writing is for new plans only. These runs go on Sonnet: folding findings into an existing plan, revising it, or adding to it. The gate checks the description and the first sentence of the prompt for edit wording. Any other reason is denied, and the dispatch goes on Sonnet. A `general-purpose`, `Explore` or `Plan` dispatch with no model (or `inherit`) is rewritten to Sonnet. The same three types get a short context-budget block appended to the prompt (`lib/context-budget.js`, once, in the same `updatedInput`). `sdlc:*` agents, `fork` and custom agents are untouched. A Fable dispatch also passes the Fable access check (next bullet).
