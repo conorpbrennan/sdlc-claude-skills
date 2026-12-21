@@ -57,11 +57,14 @@ function startFake(handler) {
 }
 
 // Runs the CLI asynchronously (the fake server lives in this process).
-// Args: args (string[]), env (object of extra variables), cwd (string).
+// Args: args (string[]), env (object of extra variables), cwd (string), stdin (string, optional).
 // Returns: Promise<{ status, stdout, stderr }>.
-function runCli(args, env, cwd) {
+function runCli(args, env, cwd, stdin) {
     return new Promise(resolve => {
-        const child = spawn(process.execPath, [CLI, ...args], { cwd, env: { ...process.env, ...env } });
+        // A scratch token store keeps the owner's real stored token out of every run.
+        const store = path.join(os.tmpdir(), `sonar-store-none-${process.pid}`, 'sonar-token');
+        const child = spawn(process.execPath, [CLI, ...args], { cwd, env: { SDLC_SONAR_TOKEN_FILE: store, ...process.env, ...env } });
+        child.stdin.end(stdin === undefined ? '' : stdin);
         let stdout = '';
         let stderr = '';
         child.stdout.on('data', d => { stdout += d; });
@@ -420,6 +423,81 @@ async function testEnvTokenAndAccept() {
     fake.close();
 }
 
+// set-token stores the token for every project; fetch and mark read it last.
+async function testStoredToken() {
+    console.log('stored token');
+    const fake = await startFake(() => ({ status: 200, json: { issue: {} } }));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-store-'));
+    const store = path.join(dir, 'sub', 'sonar-token');
+    const userCfg = path.join(dir, 'user.json');
+    fs.writeFileSync(userCfg, '{}');
+    const env = { SDLC_REVIEW_CONFIG_USER: userCfg, SDLC_SONAR_TOKEN_FILE: store, SONAR_TOKEN: '', SONAR_API_KEY: '' };
+    const repo = makeRepo(fake.url, {});
+    const none = await runCli(['mark', 'K1', '--yes', '--repo', repo], env, os.tmpdir());
+    ok('no token anywhere: exit 2, says how to set one, no request',
+        none.status === 2 && none.stderr.includes('set-token') && fake.requests.length === 0, none);
+    const empty = await runCli(['set-token'], env, os.tmpdir(), '  \n');
+    ok('set-token with empty stdin exits 2 and writes nothing', empty.status === 2 && !fs.existsSync(store), empty);
+    const multi = await runCli(['set-token'], env, os.tmpdir(), 'a\nb\n');
+    ok('set-token with two lines exits 2 and writes nothing', multi.status === 2 && !fs.existsSync(store), multi);
+    const set = await runCli(['set-token'], env, os.tmpdir(), `${TOKEN}\n`);
+    ok('set-token writes the store (mode 600) and never prints the token',
+        set.status === 0 && fs.readFileSync(store, 'utf8').trim() === TOKEN
+        && (fs.statSync(store).mode & 0o777) === 0o600 && !(set.stdout + set.stderr).includes(TOKEN), set);
+    const res = await runCli(['mark', 'K1', '--yes', '--repo', repo], env, os.tmpdir());
+    ok('stored token is used in a project with no .env', res.status === 0 && (fake.requests[0] || {}).auth === `Bearer ${TOKEN}`, res);
+    fs.writeFileSync(path.join(repo, '.env'), 'SONAR_API_KEY=env_file_token_value\n');
+    await runCli(['mark', 'K1', '--yes', '--repo', repo], env, os.tmpdir());
+    ok('a project .env wins over the stored token', (fake.requests[1] || {}).auth === 'Bearer env_file_token_value', fake.requests[1]);
+    const repo4 = makeRepo(fake.url, {});
+    fs.writeFileSync(path.join(repo4, '.env'), 'SONAR_API_KEY=tracked_env_token_value\n');
+    execFileSync('git', ['add', '-f', '.env'], { cwd: repo4 });
+    const before = fake.requests.length;
+    const trackedStored = await runCli(['mark', 'K1', '--yes', '--repo', repo4], env, os.tmpdir());
+    const sent = fake.requests[before] || {};
+    ok('a tracked .env is never sent; the stored token is used instead',
+        trackedStored.status === 0 && fake.requests.length === before + 1 && sent.auth === `Bearer ${TOKEN}`, trackedStored);
+
+    const cleared = await runCli(['clear-token'], env, os.tmpdir());
+    ok('clear-token deletes the stored file and never prints the token',
+        cleared.status === 0 && !fs.existsSync(store) && !(cleared.stdout + cleared.stderr).includes(TOKEN), cleared);
+    const again = await runCli(['clear-token'], env, os.tmpdir());
+    ok('clear-token with nothing stored exits 0 and says so', again.status === 0 && /"cleared":false/.test(again.stdout), again);
+    const extra = await runCli(['clear-token', 'x'], env, os.tmpdir());
+    ok('clear-token takes no arguments', extra.status === 2, extra);
+    fake.close();
+}
+
+// Default token name SONAR_TOKEN falls back to SONAR_API_KEY, from the environment or <repo>/.env.
+async function testApiKeyFallback() {
+    console.log('SONAR_API_KEY fallback');
+    const fake = await startFake(() => ({ status: 200, json: { issue: {} } }));
+    const userCfg = path.join(os.tmpdir(), `sonar-user-fallback-${process.pid}.json`);
+    fs.writeFileSync(userCfg, '{}');
+    const env = { SDLC_REVIEW_CONFIG_USER: userCfg, SONAR_TOKEN: '', SONAR_API_KEY: '' };
+    const repo = makeRepo(fake.url, {});
+    fs.writeFileSync(path.join(repo, '.env'), `SONAR_API_KEY=${TOKEN}\n`);
+    const res = await runCli(['mark', 'K1', '--yes', '--repo', repo], env, os.tmpdir());
+    const req = fake.requests[0] || {};
+    ok('default name falls back to SONAR_API_KEY in .env', res.status === 0 && req.auth === `Bearer ${TOKEN}`, { res, req });
+
+    const repo2 = makeRepo(fake.url, {});
+    const viaEnv = await runCli(['mark', 'K1', '--yes', '--repo', repo2], { ...env, SONAR_API_KEY: TOKEN }, os.tmpdir());
+    ok('default name falls back to SONAR_API_KEY in the environment', viaEnv.status === 0 && (fake.requests[1] || {}).auth === `Bearer ${TOKEN}`, viaEnv);
+
+    const repo3 = makeRepo(fake.url, {});
+    fs.writeFileSync(path.join(repo3, '.env'), `SONAR_API_KEY=other_key_value\nSONAR_TOKEN=${TOKEN}\n`);
+    const pref = await runCli(['mark', 'K1', '--yes', '--repo', repo3], env, os.tmpdir());
+    ok('SONAR_TOKEN wins over SONAR_API_KEY', pref.status === 0 && (fake.requests[2] || {}).auth === `Bearer ${TOKEN}`, pref);
+
+    fs.writeFileSync(userCfg, JSON.stringify({ sonar: { tokenEnv: 'MY_SONAR_PAT' } }));
+    const before = fake.requests.length;
+    const custom = await runCli(['mark', 'K1', '--yes', '--repo', repo], env, os.tmpdir());
+    ok('a custom tokenEnv gets no fallback', custom.status === 2 && fake.requests.length === before, custom);
+    fs.unlinkSync(userCfg);
+    fake.close();
+}
+
 // mark --comment: a failed step can be retried with the same command.
 async function testMarkRetry() {
     console.log('mark retry');
@@ -458,6 +536,8 @@ async function testMarkRetry() {
     await testRecordFp();
     await testMark();
     await testEnvTokenAndAccept();
+    await testApiKeyFallback();
+    await testStoredToken();
     await testMarkRetry();
     console.log(`\nResults: ${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);

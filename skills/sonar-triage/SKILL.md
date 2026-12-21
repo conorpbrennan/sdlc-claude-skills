@@ -10,7 +10,9 @@ Pulls the Sonar issues for one PR, sorts them into `REAL`, `VALID-COSMETIC` and
 `FALSE-POSITIVE` findings, and keeps the false-positive rules so they are not re-triaged.
 
 Threat model: the Sonar token is read by the tool from the environment
-variable named by `sonar.tokenEnv` (default `SONAR_TOKEN`). That key is read
+variable named by `sonar.tokenEnv` (default `SONAR_TOKEN`, then `SONAR_API_KEY`; the environment first, then
+the untracked `<repo>/.env`, then the token stored by `set-token` in
+`~/.claude/sonar-token`). That key is read
 from the user file only: a repo value is ignored with a warning, because a
 cloned repo must not choose which secret is sent to its URL. The token never appears in a
 prompt, a command line, a URL or any output: Sonar's error text is never printed
@@ -40,7 +42,12 @@ and never put it in a sub-agent brief.
    `gh pr view --json number --jq .number`. If neither gives one, say so and
    stop.
 3. Fetch: `node <tool> fetch --pr <n>`. Exit 2 is a config or token problem:
-   show the message (it names the key or variable) and stop. Exit 1 is a
+   show the message (it names the key or variable) and stop. If the token is
+   missing, tell the owner to store it once for every project by typing, in
+   the prompt (the `!` prefix runs it here; replace `<tool>` with the path from
+   step 1): `! read -rs T && printf '%s' "$T" | node <tool> set-token`.
+   The token comes from stdin, so it stays out of history and of this chat.
+   `node <tool> clear-token` removes it. Never take the token in chat. Exit 1 is a
    Sonar error: show the status and stop.
 4. Group: show the owner each group as `rule, count, severity`. Rules listed
    in `.claude/sonar-false-positives.json` are known false positives: list
