@@ -167,7 +167,7 @@ Thresholds: <from the block message: diff-cover N%, branch M%>
    `else` that cannot be reached through the public interface) gets no
    test. List it in the report as `UNCOVERABLE: <file:line> <reason>` and
    leave it alone. Never add `pragma: no cover`.
-4. Run: XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist loadfile' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD --cov=<pkg> --cov-branch --cov-report=xml -q
+4. Run: XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist worksteal' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD --cov=<pkg> --cov-branch --cov-report=xml -q
 5. Run: diff-cover coverage.xml --compare-branch=HEAD --fail-under=<N>
 6. List every test file you created or changed, and the tests added as
    "N functions, M rows". End the report with `git diff --stat` and the

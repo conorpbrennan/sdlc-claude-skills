@@ -581,12 +581,12 @@ for XD_RUN in present absent smoke; do
             echo "  pytest log: $XD_LOG"
         fi
     done <<'TABLE'
-present|yes|no|-n auto --dist loadfile
+present|yes|no|-n auto --dist worksteal
 present|no|no|WARNING
 absent|no|no|-n auto
 absent|no|yes|WARNING: pytest-xdist missing
 absent|yes|no|tests/test_mod.py
-smoke|yes|no|-n auto --dist loadfile -m smoke
+smoke|yes|no|-n auto --dist worksteal -m smoke
 TABLE
 done
 if [ "$XD_FAIL" -eq 0 ]; then
