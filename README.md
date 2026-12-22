@@ -804,7 +804,7 @@ cached PASS still warns. Drift never blocks. The commit goes through with this
 ``PRE_COMMIT_HYGIENE warning: qdspy: installed 0.2.57, uv.lock 0.2.68 (.venv). Run `uv sync`.``
 message. An unreadable lock or venv gives one warning line. A failing check still blocks.
 
-The recipe runs pytest with `-n auto --dist loadfile` when xdist imports. Otherwise it
+The recipe runs pytest with `-n auto --dist worksteal` when xdist imports. Otherwise it
 warns and runs serially. Before a repo opts in, move any fixed-path fixture (`.db`,
 `.sqlite`, `/tmp/<name>`) to a `tmp_path` fixture (function-scoped tests) or `tmp_path_factory` (shared fixtures only).
 
