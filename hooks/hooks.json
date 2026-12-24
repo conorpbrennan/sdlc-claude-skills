@@ -188,5 +188,6 @@
         ]
       }
     ]
-  }
+  },
+  "modules": ["./auto-handoff.ts"]
 }

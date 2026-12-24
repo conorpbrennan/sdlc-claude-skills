@@ -1,6 +1,6 @@
 RUN: docs/plans/auto-handoff.md, revision 2. Branch: auto-handoff. Started: 24 Dec 2026.
 BUDGET: eight steps (T1). Nothing spent on steps.
-IN FLIGHT: S6, implementer
+IN FLIGHT: S7, implementer
 TREE: staged nothing; unstaged clean for steps. Worktrees open: none
 DISPOSITIONS:
 
@@ -105,4 +105,8 @@ STEP S5: PASS (64a72ec)
   reports: reports/S5-implementer-1.md
   open:    an unmessaged agent that reports a stop while its own background work is pending would drop from
            the list (not probed). A failed SendMessage relists a finished agent. S8 documents the first.
+
+STEP S6: PASS (efc4885)
+  reviews: code-reviewer round 1 PASS; one should-fix (agents missing from the ledger) fixed in the same
+           commit, that fix not re-reviewed.
 

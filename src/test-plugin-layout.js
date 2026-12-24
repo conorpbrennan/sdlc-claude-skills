@@ -12,6 +12,8 @@ const ROOT = path.join(__dirname, '..');
 const PLUGIN_JSON = path.join(ROOT, '.claude-plugin', 'plugin.json');
 const MARKETPLACE_JSON = path.join(ROOT, '.claude-plugin', 'marketplace.json');
 const PLUGIN_HOOKS = path.join(ROOT, 'hooks', 'hooks.json');
+// The one hooks module (mod), relative to hooks/.
+const HOOK_MODULE = './auto-handoff.ts';
 const LEGACY_HOOKS = path.join(ROOT, 'legacy', 'hooks-config.json');
 
 const PLUGIN_PREFIX = 'node "${CLAUDE_PLUGIN_ROOT}/src/hooks/';
@@ -157,6 +159,8 @@ for (const blocks of Object.values(hooksByEvent || {})) {
     }
 }
 assert('hooks.json declares at least one command', commandCount > 0, true);
+assert('hooks.json names the auto-handoff mod', pluginHooks && pluginHooks.modules, [HOOK_MODULE]);
+assert(`module exists: hooks/${HOOK_MODULE}`, fs.existsSync(path.join(ROOT, 'hooks', HOOK_MODULE)), true);
 
 console.log('\nThe wiring matches its frozen copy:');
 if (hooksByEvent) {

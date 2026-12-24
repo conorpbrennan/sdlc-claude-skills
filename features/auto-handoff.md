@@ -20,6 +20,8 @@
 - commands/context-threshold.md
 - docs/plans/auto-handoff.md
 - docs/plans/auto-handoff/tracker.md
+- hooks/auto-handoff.test.ts
+- hooks/auto-handoff.ts
 - hooks/hooks.json
 - src/hooks/agent-ledger.js
 - src/hooks/auto-handoff-cli.js
