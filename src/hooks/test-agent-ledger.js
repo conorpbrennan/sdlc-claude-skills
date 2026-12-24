@@ -39,6 +39,7 @@ process.env.SDLC_REVIEW_CONFIG_USER = userFile;
 process.env.CLAUDE_CONFIG_DIR = path.join(sb, 'claude-config');
 process.env.TDD_MANDATE_CONFIG = path.join(sb, 'no-tdd-mandate.json');
 process.env[ah.STATE_DIR_ENV] = path.join(sb, 'state');
+process.env.SDLC_LOG_PATH = path.join(sb, 'sdlc.log');
 
 const post = (tool, input, response) => ({ hook_event_name: 'PostToolUse', tool_name: tool, tool_input: input, tool_response: response });
 const dispatch = id => post('Agent',
@@ -84,6 +85,16 @@ const entry = ah.runningAgents('s0')[0] || {};
 assert('dispatch keeps the fields of the call',
     [entry.name, entry.description, entry.subagentType, entry.prompt, entry.outputFile],
     ['n-a1', 'task a1', 'sdlc:implementer', 'p', '/out/a1']);
+
+// Sessions by row: s2 dispatches and stops, s4 messages, s5 kills, s6 is off.
+const logged = sid => fs.readFileSync(process.env.SDLC_LOG_PATH, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    .filter(r => r.session === sid).map(r => `${r.event} ${r.action} ${r.agent}`);
+assert('ledger events are logged with the agent id, none when off', ['s2', 's4', 's5', 's6'].map(logged), [
+    ['ledger dispatch c1', 'ledger dispatch c2', 'ledger stop c1'],
+    ['ledger dispatch d1', 'ledger message d1', 'ledger stop d1'],
+    ['ledger dispatch e1', 'ledger dispatch e2', 'ledger kill e1'],
+    [],
+]);
 
 fs.rmSync(sb, { recursive: true, force: true });
 console.log('\n====================');

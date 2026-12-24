@@ -4,6 +4,9 @@
 // State is held per session id (module state outlives /clear). Hooks only
 // record what happened; a 1 s clock tick does the work, so /clear never runs
 // inside a hook a turn waits on.
+//
+// Each decision is logged through the CLI (/sdlc:log), never awaited: a log that
+// fails or hangs must not change or stop a handoff.
 import type { EngineInterface, Register, SessionContextUsage } from 'claude-code';
 
 const TICK_MS = 1000;
@@ -21,6 +24,28 @@ const WAITING = 'waiting';
 const ANSWERED = 'answer';
 const BY_HAND = 'Run /sdlc:handoff and /clear by hand.';
 
+// The CLI's event names (src/hooks/lib/sdlc-log.js) that the mod raises.
+const EVENT = {
+    ARMED: 'armed',
+    WAITING: 'waiting',
+    BASELINE_OFF: 'baseline_off',
+    HANDOFF_STARTED: 'handoff_started',
+    CLEARED: 'cleared',
+    RESUMED: 'resumed',
+    STOPPED: 'stopped',
+    ERROR: 'error',
+} as const;
+// The notice a stop showed, as logged.
+const STOPPED = { BASELINE: 'baseline', NO_HANDOFF: 'no_handoff', NEW_TURN: 'new_turn', FAILED: 'failed' } as const;
+// The guard that holds an action back, as logged.
+const BLOCKED = {
+    TURN_NOT_ANSWERED: 'turn_not_answered',
+    QUESTION: 'question',
+    STATUS_WAITING: 'status_waiting',
+    DRAFT: 'draft',
+    TURN_RUNNING: 'turn_running',
+} as const;
+
 const PHASE = { IDLE: 'idle', ARMED: 'armed', WRITING: 'writing', CLEARING: 'clearing' } as const;
 
 const NOTICE = {
@@ -35,6 +60,9 @@ const NOTICE = {
 type Phase = typeof PHASE[keyof typeof PHASE];
 
 type Session = {
+    sid: string;
+    // The last logged guard; '' once the guards pass.
+    waiting: string;
     phase: Phase;
     fired: boolean;
     turnRunning: boolean;
@@ -59,7 +87,7 @@ type Session = {
 function stateFor(sessions: Map<string, Session>, id: string): Session {
     let state = sessions.get(id);
     if (!state) {
-        state = { phase: PHASE.IDLE, fired: false, turnRunning: false, turns: 0, due: false, answer: '', reason: '', baselineChecked: false, path: '' };
+        state = { sid: id, waiting: '', phase: PHASE.IDLE, fired: false, turnRunning: false, turns: 0, due: false, answer: '', reason: '', baselineChecked: false, path: '' };
         sessions.set(id, state);
     }
     return state;
@@ -70,14 +98,16 @@ function stateFor(sessions: Map<string, Session>, id: string): Session {
 // Args:
 //   $: the engine.
 //   s: the session's state.
+//   id: the notice's id, for the log.
 //   notice: the line shown to the owner.
 // Returns:
 //   Nothing.
-function stop($: EngineInterface, s: Session, notice: string): void {
+function stop($: EngineInterface, s: Session, id: string, notice: string): void {
     s.phase = PHASE.IDLE;
     s.fired = true;
     s.due = false;
     $.ui.log(notice);
+    log($, s.sid, EVENT.STOPPED, id);
 }
 
 // Runs the CLI. A refusal (`{error}` with a non-zero exit) is returned, not thrown.
@@ -100,6 +130,34 @@ async function runCli($: EngineInterface, args: string[]): Promise<any> {
 }
 
 // Args:
+//   context: a figure with tokens.
+//   margin: divides the figures, 1 for the figure as measured.
+// Returns:
+//   The CLI's figure flags.
+function figureArgs(context: SessionContextUsage, margin: number): string[] {
+    const args = ['--tokens', String(Math.round(context.tokens! / margin))];
+    if (context.percent !== undefined) args.push('--percent', String(context.percent / margin));
+    return args;
+}
+
+// Logs one event through the CLI without waiting for it; a failure is dropped.
+//
+// Args:
+//   $: the engine.
+//   sid: the session id.
+//   event: one of EVENT.
+//   reason: a fixed reason, a notice id or an error message.
+//   context: the context figure behind the event.
+// Returns:
+//   Nothing.
+function log($: EngineInterface, sid: string, event: string, reason?: string, context?: SessionContextUsage): void {
+    const args = ['log', '--session', sid, '--event', event];
+    if (reason) args.push('--reason', reason);
+    if (context) args.push(...figureArgs(context, 1));
+    void runCli($, args).catch(() => {});
+}
+
+// Args:
 //   $: the engine.
 //   sid: the session id.
 //   context: a figure with tokens.
@@ -107,8 +165,7 @@ async function runCli($: EngineInterface, args: string[]): Promise<any> {
 // Returns:
 //   Whether `check` says to fire.
 async function fires($: EngineInterface, sid: string, context: SessionContextUsage, margin: number): Promise<boolean> {
-    const args = ['check', '--session', sid, '--tokens', String(Math.round(context.tokens! / margin))];
-    if (context.percent !== undefined) args.push('--percent', String(context.percent / margin));
+    const args = ['check', '--session', sid, ...figureArgs(context, margin)];
     return (await runCli($, args)).fire === true;
 }
 
@@ -126,9 +183,14 @@ async function evaluate($: EngineInterface, sid: string, s: Session): Promise<vo
     if (s.reason !== ANSWERED || !s.baseline || s.context?.tokens === undefined) return;
     if (!s.baselineChecked) {
         s.baselineChecked = true;
-        if (await fires($, sid, s.baseline, BASELINE_MARGIN)) return stop($, s, NOTICE.BASELINE);
+        if (await fires($, sid, s.baseline, BASELINE_MARGIN)) {
+            log($, sid, EVENT.BASELINE_OFF, undefined, s.baseline);
+            return stop($, s, STOPPED.BASELINE, NOTICE.BASELINE);
+        }
     }
-    if (await fires($, sid, s.context, 1)) s.phase = PHASE.ARMED;
+    if (!await fires($, sid, s.context, 1)) return;
+    s.phase = PHASE.ARMED;
+    log($, sid, EVENT.ARMED, undefined, s.context);
 }
 
 // The guards every action needs. The turn check comes last, after the awaits.
@@ -137,14 +199,29 @@ async function evaluate($: EngineInterface, sid: string, s: Session): Promise<vo
 //   $: the engine.
 //   s: the session's state.
 // Returns:
-//   Whether the session is quiet enough to act on.
-async function isQuiet($: EngineInterface, s: Session): Promise<boolean> {
+//   The guard that blocks, one of BLOCKED, or '' when the session is quiet.
+async function blocker($: EngineInterface, s: Session): Promise<string> {
     // An aborted or failed turn means the owner or the API cut in: wait.
-    if (s.reason !== ANSWERED || s.answer.trim().endsWith(QUESTION_MARK)) return false;
+    if (s.reason !== ANSWERED) return BLOCKED.TURN_NOT_ANSWERED;
+    if (s.answer.trim().endsWith(QUESTION_MARK)) return BLOCKED.QUESTION;
     const info = await $.session.info();
-    if (info.state?.status === WAITING) return false;
+    if (info.state?.status === WAITING) return BLOCKED.STATUS_WAITING;
     const box = await $.prompt.read();
-    return box.text === '' && !s.turnRunning;
+    if (box.text !== '') return BLOCKED.DRAFT;
+    return s.turnRunning ? BLOCKED.TURN_RUNNING : '';
+}
+
+// Args:
+//   $: the engine.
+//   s: the session's state.
+// Returns:
+//   Whether the session is quiet enough to act on. A new blocking guard is
+//   logged once.
+async function isQuiet($: EngineInterface, s: Session): Promise<boolean> {
+    const blocked = await blocker($, s);
+    if (blocked && blocked !== s.waiting) log($, s.sid, EVENT.WAITING, blocked);
+    s.waiting = blocked;
+    return !blocked;
 }
 
 // Sends the handoff command once.
@@ -160,6 +237,7 @@ async function fire($: EngineInterface, sid: string, s: Session): Promise<void> 
     s.fired = true;
     s.due = false;
     s.phase = PHASE.WRITING;
+    log($, sid, EVENT.HANDOFF_STARTED);
     await $.command.run({ command: HANDOFF_COMMAND, args: `${HANDOFF_ARGS} ${sid}` });
 }
 
@@ -175,7 +253,7 @@ async function collect($: EngineInterface, sid: string, s: Session): Promise<voi
     if (!s.due) return;
     s.due = false;
     const taken = await runCli($, ['take', '--session', sid]);
-    if (!taken?.path) return stop($, s, NOTICE.NO_HANDOFF);
+    if (!taken?.path) return stop($, s, STOPPED.NO_HANDOFF, NOTICE.NO_HANDOFF);
     s.path = taken.path;
     s.phase = PHASE.CLEARING;
 }
@@ -190,15 +268,21 @@ async function collect($: EngineInterface, sid: string, s: Session): Promise<voi
 // Returns:
 //   Nothing.
 async function resume($: EngineInterface, from: string, path: string): Promise<void> {
+    let sid = from;
     try {
         const to = await $.session.id();
         if (to === from) throw new Error('the session id did not change');
-        const carried = await runCli($, ['carry', '--from', from, '--to', to])
-            .catch((err: unknown) => ({ error: String(err) }));
+        sid = to;
+        const carried = await runCli($, ['carry', '--from', from, '--to', to]).catch((err: unknown) => {
+            log($, to, EVENT.ERROR, String(err));
+            return { error: String(err) };
+        });
         if (carried.error) $.ui.log(NOTICE.NOT_CARRIED(carried.error));
         await $.prompt.submit({ text: `${RESUME_PREFIX}${path}` });
-    } catch {
+        log($, to, EVENT.RESUMED);
+    } catch (err) {
         $.ui.log(NOTICE.NOT_RESUMED(path));
+        log($, sid, EVENT.ERROR, String(err));
     }
 }
 
@@ -211,10 +295,11 @@ async function resume($: EngineInterface, from: string, path: string): Promise<v
 // Returns:
 //   Nothing.
 async function clear($: EngineInterface, sid: string, s: Session): Promise<void> {
-    if (s.turns !== s.handoffTurns) return stop($, s, NOTICE.NEW_TURN(s.path));
+    if (s.turns !== s.handoffTurns) return stop($, s, STOPPED.NEW_TURN, NOTICE.NEW_TURN(s.path));
     if (!await isQuiet($, s) || s.turns !== s.handoffTurns) return;
     s.phase = PHASE.IDLE;
     await $.command.run({ command: CLEAR_COMMAND });
+    log($, sid, EVENT.CLEARED);
     await resume($, sid, s.path);
 }
 
@@ -233,8 +318,9 @@ async function step($: EngineInterface, sessions: Map<string, Session>): Promise
         else if (s.phase === PHASE.ARMED) await fire($, sid, s);
         else if (s.phase === PHASE.WRITING) await collect($, sid, s);
         else await clear($, sid, s);
-    } catch {
-        stop($, s, NOTICE.FAILED);
+    } catch (err) {
+        log($, sid, EVENT.ERROR, String(err));
+        stop($, s, STOPPED.FAILED, NOTICE.FAILED);
     }
 }
 
@@ -296,7 +382,7 @@ export const register: Register = (on) => {
     on('turn.complete', async ($, e, next) => {
         if (!e.agentId) {
             const s = stateFor(sessions, await $.session.id());
-            if (endTurn(s, e.answer, e.reason)) stop($, s, NOTICE.NO_HANDOFF);
+            if (endTurn(s, e.answer, e.reason)) stop($, s, STOPPED.NO_HANDOFF, NOTICE.NO_HANDOFF);
         }
         return next(e);
     });

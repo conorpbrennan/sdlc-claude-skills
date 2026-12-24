@@ -327,6 +327,16 @@ for (const file of agentFiles) {
     assert(`agents/${file} has a name`, typeof name === 'string' && name.length > 0, true);
 }
 
+console.log('\n/sdlc:log reads the log through the CLI:');
+{
+    let command = '';
+    try {
+        command = fs.readFileSync(path.join(ROOT, 'commands', 'log.md'), 'utf8');
+    } catch (e) { /* command stays empty; the assertion below reports it */ }
+    assert('commands/log.md has a description and runs the CLI\'s show',
+        [/^description: \S/m.test(command), command.includes('src/hooks/auto-handoff-cli.js show')], [true, true]);
+}
+
 console.log('\nNothing left at the old paths:');
 // Only a missing directory reads as empty; any other read error (here
 // ENOTDIR, from a regular file) must surface, or an unreadable old path

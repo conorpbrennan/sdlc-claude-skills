@@ -33,6 +33,8 @@ process.env.SDLC_REVIEW_CONFIG_USER = userFile;
 process.env.CLAUDE_CONFIG_DIR = path.join(sb, 'claude-config');
 process.env.TDD_MANDATE_CONFIG = path.join(sb, 'no-tdd-mandate.json');
 process.env[ah.STATE_DIR_ENV] = stateDir;
+const logFile = path.join(sb, 'sdlc.log');
+process.env.SDLC_LOG_PATH = logFile;
 
 const ledger = sid => path.join(stateDir, `${sid}.agents.jsonl`);
 const ids = sid => ah.runningAgents(sid).map(a => a.agentId + (a.mayHaveFinished ? '?' : ''));
@@ -231,6 +233,30 @@ const USAGE_CASES = [
     ['check', '--session', 'S', '--tokens', '5', '--percent', 'x'],
 ];
 assert('usage errors exit 2', USAGE_CASES.map(args => cli(...args)[0]), USAGE_CASES.map(() => 2));
+
+// Each CLI run, then the line it must leave in the log (ts left out).
+const LOG_CASES = [
+    [['ready', '--session', 'T', 'bad.md'], { event: 'ready', session: 'T', ok: false, missing: ['s9'] }],
+    [['ready', '--session', 'T', 'good.md'], { event: 'ready', session: 'T', ok: true }],
+    [['take', '--session', 'T'], { event: 'take', session: 'T', found: true }],
+    [['take', '--session', 'T'], { event: 'take', session: 'T', found: false }],
+    [['carry', '--from', 'T', '--to', 'U'], { event: 'carried', session: 'U', from: 'T', ok: true, count: 1 }],
+    [['check', '--session', 'U', '--tokens', '5', '--percent', '25'],
+        { event: 'check', session: 'U', reason: 'over threshold', tokens: 5, percent: 25, fire: true }],
+    [['log', '--session', 'U', '--event', 'armed', '--tokens', '5', '--percent', '25'],
+        { event: 'armed', session: 'U', tokens: 5, percent: 25, threshold: '20%' }],
+    [['log', '--session', 'U', '--event', 'waiting', '--reason', 'draft'], { event: 'waiting', session: 'U', reason: 'draft' }],
+];
+const lastLogged = args => {
+    cli(...args);
+    const { ts, ...line } = JSON.parse(fs.readFileSync(logFile, 'utf8').trim().split('\n').pop());
+    return line;
+};
+assert('each command logs its outcome', LOG_CASES.map(([args]) => lastLogged(args)), LOG_CASES.map(([, line]) => line));
+const shownBy = spawnSync('node', [path.join(__dirname, 'auto-handoff-cli.js'), 'show', '--session', 'U'], { cwd: sb, encoding: 'utf-8', env: process.env });
+assert('show prints the session\'s lines', shownBy.stdout.trim().split('\n').map(l => JSON.parse(l).event),
+    ['carried', 'check', 'armed', 'waiting']);
+assert('log refuses an unknown event', cli('log', '--session', 'U', '--event', 'nope')[0], 2);
 
 fs.rmSync(sb, { recursive: true, force: true });
 console.log('\n====================');

@@ -4,20 +4,32 @@
 //
 // Input (stdin): the hook event as JSON. Output: none, ever; exit 0 always. A
 // broken input or a failed write is ignored. Step id: auto-handoff (area
-// orchestration); off means nothing is recorded.
+// orchestration); off means nothing is recorded. Each record written is also
+// logged to lib/sdlc-log.js: the action and the agent's id, no text.
 'use strict';
 
 const { recordAgent, recordStop, recordMessage, recordKilled } = require('./lib/auto-handoff.js');
 const { stepState } = require('./lib/steps.js');
+const { EVENTS: LOG_EVENTS, logEvent } = require('./lib/sdlc-log.js');
 
 const STEP_ID = 'auto-handoff';
 const EVENTS = Object.freeze({ POST_TOOL: 'PostToolUse', SUBAGENT_STOP: 'SubagentStop' });
+// An id or a name: nothing longer or with spaces reaches the log.
+const AGENT_LABEL = /^[\w.-]{1,64}$/;
+// Per tool: the logged action and where its event names the agent.
+const LOGGED = Object.freeze({
+    Agent: { action: 'dispatch', agentOf: input => (input.tool_response || {}).agentId },
+    SendMessage: { action: 'message', agentOf: input => (input.tool_input || {}).to },
+    TaskStop: { action: 'kill', agentOf: input => (input.tool_input || {}).task_id },
+});
+const LOGGED_STOP = Object.freeze({ action: 'stop', agentOf: input => input.agent_id });
 
 // Args:
 //   input: a PostToolUse event of the Agent tool.
-// Returns: nothing; records the dispatch under the id SubagentStop will carry.
+// Returns: true when the dispatch is recorded under the id SubagentStop will
+//   carry.
 function onDispatch({ session_id: sid, tool_input: call = {}, tool_response: result = {} }) {
-    recordAgent(sid, {
+    return recordAgent(sid, {
         agentId: result.agentId,
         name: call.name,
         description: call.description,
@@ -46,13 +58,22 @@ function handlerOf(input) {
 }
 
 // Args:
+//   input: an event the ledger has just recorded.
+// Returns: nothing; logs the action and the agent.
+function logRecord(input) {
+    const { action, agentOf } = input.hook_event_name === EVENTS.SUBAGENT_STOP ? LOGGED_STOP : LOGGED[input.tool_name];
+    const agent = String(agentOf(input));
+    logEvent(LOG_EVENTS.LEDGER, { session: input.session_id, action, agent: AGENT_LABEL.test(agent) ? agent : undefined });
+}
+
+// Args:
 //   raw: the whole of stdin.
 // Returns: nothing.
 function handle(raw) {
     try {
         const input = JSON.parse(raw);
         const record = handlerOf(input);
-        if (record && stepState(STEP_ID, { cwd: input.cwd || process.cwd() }).on) record();
+        if (record && stepState(STEP_ID, { cwd: input.cwd || process.cwd() }).on && record()) logRecord(input);
     } catch {
         // Silent by contract: the ledger must never disturb a tool call.
     }

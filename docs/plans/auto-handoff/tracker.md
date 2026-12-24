@@ -1,6 +1,7 @@
 RUN: docs/plans/auto-handoff.md, revision 2. Branch: auto-handoff. Started: 24 Dec 2026.
 BUDGET: eight steps (T1). Nothing spent on steps.
-IN FLIGHT: S7, implementer
+IN FLIGHT: live smoke run; then S7c (owner added 25 Dec: sdlc log, not plan-reviewed), then S8.
+S7 passed (a9b5404, fix 00e1c58), not yet run live at those commits.
 TREE: staged nothing; unstaged clean for steps. Worktrees open: none
 DISPOSITIONS:
 

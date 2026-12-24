@@ -538,6 +538,42 @@ FAIL if: a second block in one session; status line output changed.
 ROLLBACK: a single `git revert` of this step's commit.
 BUDGET: about 30 tool calls; baseline. One round.
 
+**S7c. auto-handoff writes `~/.claude/sdlc.log`, and `/sdlc:log` shows it.**
+NEW `src/hooks/lib/sdlc-log.js`, `src/hooks/test-sdlc-log.js`, `commands/log.md`.
+EXTEND `src/hooks/auto-handoff-cli.js`, `src/hooks/agent-ledger.js`, `hooks/auto-handoff.ts` and their tests,
+`src/test-plugin-layout.js`.
+Owner request at the S7 break: a log to diagnose why it did or did not fire.
+
+WHAT TO BUILD:
+- `logEvent(event, fields)`: one JSON line `{ts, event, ...}` appended to `~/.claude/sdlc.log` (env
+  `SDLC_LOG_PATH` overrides), mode 0600, trimmed with `rotate` from `src/hooks/timing-log.js`. Never
+  throws.
+- Events (constants): armed, waiting (with the guard's reason, only when the reason changes), baseline_off,
+  handoff_started, check, ready (ok, or the missing ids), take, cleared, carried, resumed, stopped (the
+  notice id), error (the error message), ledger (dispatch, stop, message, kill, with the agent id).
+- The CLI gains `log --session S --event E [--reason R]`; the mod logs through it. The CLI logs its own
+  `ready`, `take`, `carry` and `check`. The mod's `catch` paths log the message they now discard.
+- No content: ids, fixed reasons, counts and error messages only. Never a prompt, message or handoff text.
+- `/sdlc:log [session id]`: the last 50 lines, filtered to the session when given, through the CLI.
+
+IMPORTS: `src/hooks/timing-log.js` (`rotate`).
+ASSUMES LANDED: S7.
+MUST NOT TOUCH: `src/hooks/pre-commit-review.js` and the other review hooks.
+
+TESTS FIRST: `src/hooks/test-sdlc-log.js` (line shape, rotate, unwritable path is silent, no content fields);
+one row each in the CLI, ledger and mod tables.
+
+GATE: `bash tools/run-tests.sh` prints failed 0 and `claude plugin test .` and `claude plugin validate .`
+exit 0.
+
+REVIEW:
+1. Can a log failure change a hook's, the CLI's or the mod's behaviour?
+2. Can any prompt, message or handoff text reach the log?
+FAIL if: stdout from a silent hook; content in the log; a log error that stops a handoff.
+
+ROLLBACK: revert this step.
+BUDGET: about 35 tool calls. One or two rounds.
+
 **S8. README and CLAUDE.md describe the feature, and the full suite is green.**
 EXTEND `README.md`, `CLAUDE.md`.
 
@@ -548,6 +584,7 @@ WHAT TO BUILD:
   what happens to running agents and a half-typed draft (findings `## Survivors`, `## Draft`); how to turn
   it off.
 - CLAUDE.md "What ships here": one row for the feature's paths.
+- README: `~/.claude/sdlc.log` and `/sdlc:log` (S7c).
 
 IMPORTS: none.
 ASSUMES LANDED: S7 or S7b.

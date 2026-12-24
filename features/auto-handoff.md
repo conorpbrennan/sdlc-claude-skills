@@ -18,6 +18,7 @@
 
 - .claude-plugin/plugin.json
 - commands/context-threshold.md
+- commands/log.md
 - docs/plans/auto-handoff.md
 - docs/plans/auto-handoff/tracker.md
 - hooks/auto-handoff.test.ts
@@ -27,15 +28,22 @@
 - src/hooks/auto-handoff-cli.js
 - src/hooks/lib/auto-handoff.js
 - src/hooks/lib/review-config.js
+- src/hooks/lib/sdlc-log.js
 - src/hooks/lib/steps.js
 - src/hooks/review-config-cli.js
 - src/hooks/test-agent-ledger.js
 - src/hooks/test-auto-handoff.js
 - src/hooks/test-review-config.js
+- src/hooks/test-sdlc-log.js
 - src/hooks/test-steps.js
 - src/test-plugin-layout.js
 
 ## History
+
+- 2026-12-24 `00e1c58` — auto-handoff S7: do not hand off after an interrupted or failed turn
+  - .claude-plugin/plugin.json
+  - hooks/auto-handoff.test.ts
+  - hooks/auto-handoff.ts
 
 - 2026-12-24 `a9b5404` — auto-handoff S7: mod that hands off, clears and resumes past the threshold
   - .claude-plugin/plugin.json

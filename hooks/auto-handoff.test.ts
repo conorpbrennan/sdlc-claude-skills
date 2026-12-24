@@ -22,6 +22,8 @@ const quiet = { quiet: true };
 const sessionEnd = { sessionEnd: true };
 const switchTo = sid => ({ sid });
 const carryFails = { carryFails: 'ledger locked' };
+const logFails = { logFails: true };
+const takeFails = { takeFails: true };
 const tick = { tick: true };
 const status = value => ({ status: value });
 const draft = text => ({ draft: text });
@@ -79,6 +81,23 @@ const ROWS = [
         events: [...cross, tick, start, end(HANDOFF_END), draft('x'), tick, tick, sessionEnd,
             switchTo(NEXT_SID), tick, switchTo(SID), draft(''), tick, tick],
         expected: { ...asked, takes: 1 } },
+    { name: 'the log gets the figures and each action',
+        events: [...cross, ...written],
+        expected: { ...done, logs: [
+            'armed --tokens 150 --percent 1', 'handoff_started', 'cleared', 'resumed'] } },
+    { name: 'a waiting guard is logged when its reason changes',
+        events: [draft('x'), ...cross, tick, tick, status('waiting'), tick, tick, status('idle'), draft(''), tick],
+        expected: { ...asked, logs: [
+            'armed --tokens 150 --percent 1', 'waiting --reason draft', 'waiting --reason status_waiting', 'handoff_started'] } },
+    { name: 'a refused baseline and a stop are logged with figures and id',
+        events: [measure(80), ...turn, tick],
+        expected: { ...nothing, notices: ['threshold'], logs: ['baseline_off --tokens 80 --percent 1', 'stopped --reason baseline'] } },
+    { name: 'a caught error is logged with its message',
+        events: [takeFails, ...cross, ...written],
+        expected: { ...asked, takes: 1, notices: ['failed'], logs: [
+            'armed --tokens 150 --percent 1', 'handoff_started', 'error --reason ', 'stopped --reason failed'] } },
+    { name: 'a log that fails changes nothing',
+        events: [logFails, ...cross, ...written], expected: done },
 ];
 
 // Answers the mocked CLI: check fires at THRESHOLD, take returns the row's path.
@@ -91,8 +110,14 @@ const ROWS = [
 function cliReply(argv, world) {
     const [, , command] = argv;
     if (command === 'check') return { fire: Number(argv[argv.indexOf('--tokens') + 1]) >= THRESHOLD };
+    if (command === 'log') {
+        if (world.logError) throw new Error('log failed');
+        world.logs.push(argv.slice(argv.indexOf('--event') + 1).join(' '));
+        return { logged: true };
+    }
     if (command === 'carry') return world.carryError ? { error: world.carryError } : { moved: 1 };
     world.takes++;
+    if (world.takeError) throw new Error('take failed');
     return world.takePath === null ? null : { path: world.takePath };
 }
 
@@ -103,7 +128,7 @@ function cliReply(argv, world) {
 // Returns:
 //   The world: what the mocks answer with and what they recorded.
 function mockWorld(on) {
-    const world = { sid: SID, status: 'idle', draft: '', takePath: HANDOFF_PATH, takes: 0, carryError: '', commands: [], submits: [], notices: [] };
+    const world = { sid: SID, status: 'idle', draft: '', takePath: HANDOFF_PATH, takes: 0, carryError: '', logError: false, takeError: false, logs: [], commands: [], submits: [], notices: [] };
     on('session.start', ($, e) => ({ cwd: e.cwd }));
     on('session.measure', () => ({ changed: [] }));
     on('session.end', ($, e) => ({ sessionId: e.sessionId }));
@@ -150,6 +175,8 @@ async function play($, world, clock, event) {
     if ('quiet' in event) expect(world.commands).toEqual([]);
     if ('sid' in event) world.sid = event.sid;
     if ('carryFails' in event) world.carryError = event.carryFails;
+    if ('logFails' in event) world.logError = true;
+    if ('takeFails' in event) world.takeError = true;
     if ('status' in event) world.status = event.status;
     if ('draft' in event) world.draft = event.draft;
     if ('takes' in event) world.takePath = event.takes;
@@ -165,6 +192,8 @@ for (const { name, events, expected } of ROWS) {
         expect(world.submits).toEqual(expected.submits);
         expect(world.takes).toBe(expected.takes);
         expect(world.notices.length).toBe(expected.notices.length);
+        // An error's message is the engine's wording: only its presence is pinned.
+        if (expected.logs) expect(world.logs.map(l => l.replace(/^(error --reason ).+/, '$1'))).toEqual(expected.logs);
         expected.notices.forEach((part, i) => expect(world.notices[i]).toContain(part));
     });
 }
