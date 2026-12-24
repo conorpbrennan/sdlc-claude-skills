@@ -1,6 +1,6 @@
 RUN: docs/plans/auto-handoff.md, revision 2. Branch: auto-handoff. Started: 24 Dec 2026.
 BUDGET: eight steps (T1). Nothing spent on steps.
-IN FLIGHT: S5, implementer
+IN FLIGHT: S6, implementer
 TREE: staged nothing; unstaged clean for steps. Worktrees open: none
 DISPOSITIONS:
 
@@ -99,4 +99,10 @@ STEP S4: PASS (3531df6)
            dir is shared by all users of a host.
   round 2: code-reviewer-deep PASS. Three should-fix items moved to S5: take after a later dispatch, carry
            hiding an unreadable ledger, check(null).
+
+STEP S5: PASS (64a72ec)
+  reviews: code-reviewer round 1 PASS
+  reports: reports/S5-implementer-1.md
+  open:    an unmessaged agent that reports a stop while its own background work is pending would drop from
+           the list (not probed). A failed SendMessage relists a finished agent. S8 documents the first.
 

@@ -35,6 +35,18 @@
 
 ## History
 
+- 2026-12-24 `64a72ec` — auto-handoff S5: record agents as they are started, messaged or stopped
+  - .claude-plugin/plugin.json
+  - docs/plans/auto-handoff.md
+  - docs/plans/auto-handoff/tracker.md
+  - hooks/hooks.json
+  - src/hooks/agent-ledger.js
+  - src/hooks/auto-handoff-cli.js
+  - src/hooks/lib/auto-handoff.js
+  - src/hooks/test-agent-ledger.js
+  - src/hooks/test-auto-handoff.js
+  - src/test-plugin-layout.js
+
 - 2026-12-24 `3531df6` — auto-handoff S4: agent ledger, one-time pointer, handoff check and CLI
   - .claude-plugin/plugin.json
   - docs/plans/auto-handoff.md
