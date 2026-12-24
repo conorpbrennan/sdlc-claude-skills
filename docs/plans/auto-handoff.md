@@ -22,7 +22,8 @@ Delivers:
   from Agent dispatches only, because a SubagentStop fired for an internal agent nobody dispatched
   (CONFIRMED, probe).
 - `/sdlc:handoff auto <session id>`: the existing command, unattended, with one In flight entry per
-  ledger agent (what it was asked, why, what to do with its result), then a validation call.
+  ledger agent (what it was asked, why, its latest report, what to do with its result), then a
+  validation call. The new session reads this and has the context on every running agent.
 - A mod (`hooks/auto-handoff.ts`) that watches `session.measure`, fires once per session after a turn
   ends over the threshold, has the handoff written, checks it, runs `/clear`, then submits
   `read <path>`. The Read turns orchestrator mode on through the existing trigger in
@@ -189,13 +190,13 @@ What S1 and S2 change, by outcome:
 | `context-threshold show \| set <v>` on `src/hooks/review-config-cli.js` | S3 | command file, S8 | stdout one JSON line `{mode, value, text, source, warnings}`; exit 2 usage or invalid, 1 unwritable |
 | step id `auto-handoff` | S3 | S4, S5, S7, S7b | in `AREAS.orchestration.steps`; default on |
 | `STATE_DIR_ENV`, state dir | S4 | S5, S7 tests | `'SDLC_AUTO_HANDOFF_DIR'`; default `path.join(os.tmpdir(), 'sdlc-auto-handoff')` |
-| ledger file | S4 | S4 | state dir, file SID.agents.jsonl (SID with `[^\w.-]` as `_`), append-only, one of these per line: `{agentId, name, description, subagentType, at}`, `{stop: agentId}`, `{to: newSid}` |
+| ledger file | S4 | S4 | state dir, file SID.agents.jsonl (SID with `[^\w.-]` as `_`), append-only, one of these per line: `{agentId, name, description, subagentType, prompt, outputFile, at}`, `{stop: agentId}`, `{messaged: idOrName}`, `{killed: idOrName}`, `{to: newSid}` |
 | pending pointer | S4 | S4 | state dir, file SID.pending.json: `{path, at}`; read once, then deleted |
 | `REQUIRED_SECTIONS` | S4 | S4, S6 | the six `## ` headings of the template in `commands/handoff.md`, verbatim |
 | `validateHandoff(text, running)` | S4 | S4 CLI | `{ok: boolean, missing: string[]}`: a missing heading, or an agent whose id and non-empty name are both absent from the In flight section |
 | `overThreshold(threshold, context)` | S4 | S4 CLI | boolean, true at or over; `context` is `{tokens?, percent?}`; false when the figure it needs is absent or mode is off |
 | `src/hooks/auto-handoff-cli.js` | S4 | S6, S7, S7b | `agents --session S` -> JSON list; `ready --session S <path>` -> exit 0 and writes the pointer, else exit 1 and JSON `{missing}`; `take --session S` -> JSON `{path}` or `null`; `carry --from A --to B` -> JSON `{moved}`; `check --session S --tokens N [--percent P] [--repo R]` (R defaults to cwd) -> JSON `{fire, mode, value, reason}`; exit 2 on usage |
-| `src/hooks/agent-ledger.js` wiring | S5 | S7 | PostToolUse matcher `Agent`, and SubagentStop, in `hooks/hooks.json` |
+| `src/hooks/agent-ledger.js` wiring | S5 | S7 | PostToolUse matcher `Agent\|SendMessage\|TaskStop`, and SubagentStop, in `hooks/hooks.json` |
 | `/sdlc:handoff auto <sid>` | S6 | S7, S7b | writes `tmp/HANDOFF-<slug>-<timestamp>-<first 8 of sid>.md`, runs `ready`, ends its turn with the line `AUTO-HANDOFF READY <path>`; the text that asks for it (mod, Stop hook) says `Start no new agents.` |
 | resume prompt | S7, S7b | orchestrator-mode trigger | `read <path>` |
 | `modules` in `hooks/hooks.json` | S7 | engine | `["./auto-handoff.ts"]` |
@@ -328,7 +329,10 @@ EXTEND `src/test-plugin-layout.js` (add `auto-handoff-cli.js` to `NOT_HOOKS`).
 WHAT TO BUILD:
 - The exports and file shapes in the seam table. Never throws: a broken ledger line is skipped, a
   broken pointer is `null`. The ledger is appended, never rewritten; other writes atomic (section 2).
-- Running means an entry with no `stop` line for its id, in either order. `recordStop` appends to its
+- Listed means no `killed` line, and either no `stop` line or a `messaged` line (then marked
+  `mayHaveFinished: true`: a messaged agent reports one stop while still working). `messaged` and
+  `killed` match by id or name; `carryAgents` copies an entry's `messaged` lines. `prompt` is cut to
+  `PROMPT_EXCERPT_CHARS = 500`; ledger files are mode 0600. `recordStop` appends to its
   own session's file first, then to each `to` target down the chain, and keeps an unknown id.
   `carryAgents(from, to)` appends the `to` line to `from` first, then reads and appends `from`'s running
   entries.
@@ -347,7 +351,8 @@ TESTS FIRST: `src/hooks/test-auto-handoff.js`: a table `VALIDATE_CASES` (columns
 ok, missing) with rows complete, a missing heading, an agent absent from In flight, In flight `none`
 with an agent running, In flight `none` with none running; a ledger test (record two, stop one, carry, stop
 by old id, stop before record, stop of an agent dispatched in a resumed old session, stop between the
-`to` line and the copy, broken line); a pointer test (`ready` then `take` twice gives path then
+`to` line and the copy, messaged then stop stays listed, killed removes, broken line); a pointer test
+(`ready` then `take` twice gives path then
 `null`; two session ids do not see each other's); a `check` table (percent over, percent under, tokens over,
 off, step off, percent missing); the `REQUIRED_SECTIONS` drift test.
 
@@ -369,17 +374,21 @@ EXTEND `hooks/hooks.json`, `src/test-plugin-layout.js` (the frozen wiring).
 
 WHAT TO BUILD:
 - PostToolUse with `tool_name` `Agent`: `recordDispatch` with the id named in the findings
-  `## Agent hook`, `name`, `description`, `subagent_type`.
+  `## Agent hook`, `name`, `description`, `subagent_type`, `prompt`, `outputFile`.
+- PostToolUse `SendMessage`: `recordMessage(session_id, tool_input.to)`. PostToolUse `TaskStop`:
+  `recordKill(session_id, tool_input.task_id)`. A target not in the ledger is ignored by the reader.
 - SubagentStop: `recordStop(session_id, agent_id)`.
 - Silent always: no stdout, exit 0. Does nothing when the `auto-handoff` step is off.
-- Wire a PostToolUse block with matcher `Agent` and a new SubagentStop block, timeout 5.
+- Wire a PostToolUse block with matcher `Agent|SendMessage|TaskStop` and a new SubagentStop block, timeout 5.
 
-IMPORTS: `src/hooks/lib/auto-handoff.js` (`recordDispatch`, `recordStop`); `src/hooks/lib/steps.js`.
+IMPORTS: `src/hooks/lib/auto-handoff.js` (`recordDispatch`, `recordStop`, `recordMessage`,
+`recordKill`); `src/hooks/lib/steps.js`.
 ASSUMES LANDED: S4.
 MUST NOT TOUCH: `src/hooks/orchestrator-mode.js`, `src/hooks/lib/auto-handoff.js`.
 
 TESTS FIRST: `src/hooks/test-agent-ledger.js`, a table (columns event, input, ledger after) with rows
 dispatch running, stop before dispatch not running, stop removes, unknown stop adds nothing running,
+messaged then stop stays listed, TaskStop removes,
 step off records nothing, non-JSON stdin silent.
 
 GATE: `node src/hooks/test-agent-ledger.js` exits 0 and the baseline gate.
@@ -401,9 +410,11 @@ WHAT TO BUILD:
   Auto mode opens with "Start no new agents until /clear. Leave running agents running." Then: the slug
   is the branch; the filename adds `-<first 8 of id>`
   before `.md`; step 2 adds `node <plugin>/src/hooks/auto-handoff-cli.js agents --session <id>`.
-- In flight, one entry per ledger agent: its id or name, type, what it was asked (one line), why, what
-  to do with its result, where the report lands, and whether the next session can message it (S2
-  `## Survivors`). Next action carries any question the session had not yet asked the owner.
+- In flight, one entry per ledger agent, written so a session with no other context understands it:
+  id (and name), type, what it was asked (from the ledger `description` and `prompt`, no client data),
+  why, messages sent to it, its latest report or `no report yet`, `may have finished` when flagged,
+  where the report lands, what to do with its result, and that it can be messaged or stopped by id. Next
+  action carries any question the session had not yet asked the owner.
 - After the size check: `ready --session <id> <path>`. On exit 1, fix the named gaps and run it once
   more. On exit 0 end with `AUTO-HANDOFF READY <path>` as the last line, else without it. Ask nothing.
 - Without `auto`, the command is unchanged.
@@ -445,8 +456,9 @@ WHAT TO BUILD:
 - Guards, all needed before each action: no turn running; `$.session.info()` state not `waiting`; last
   answer, trimmed, not ending in `?`; `$.prompt.read().text` empty. A failed guard waits for the next tick
   or turn end.
-- A 1 s `$.clock.every` tick. `armed`: set `fired`, submit the handoff command (form per `## Submit`)
-  followed by `Start no new agents.`, phase `writing`. `writing`, after the next `turn.complete`: spawn
+- A 1 s `$.clock.every` tick. `armed`: set `fired`, run `$.command.run` of `sdlc:handoff` with args
+  `auto <sid>` (not `prompt.submit`, which refuses a leading `/`), phase `writing`. The `Start no new
+  agents` line is in the command's auto mode. `writing`, after the next `turn.complete`: spawn
   `take`. A path: phase `clearing`, re-check the guards, and with no main `turn.start` since the handoff
   turn ended (else a notice naming the path) run `$.command.run({command: 'clear'})`, read the new id, spawn
   `carry`, submit `read <path>`, phase `idle` under the new id. `null`: no clear; one notice to run

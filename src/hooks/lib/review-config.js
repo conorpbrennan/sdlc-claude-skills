@@ -31,7 +31,18 @@ const FABLE_ACCESS_KEY = 'fableAccess';
 // auto: check Fable reachability per session; on and off force the verdict.
 const FABLE_MODES = Object.freeze({ AUTO: 'auto', ON: 'on', OFF: 'off' });
 
+const CONTEXT_THRESHOLD_KEY = 'contextThreshold';
+const THRESHOLD_MODES = Object.freeze({ PERCENT: 'percent', TOKENS: 'tokens', OFF: 'off' });
+const MIN_THRESHOLD_TOKENS = 10000;
+const DEFAULT_CONTEXT_THRESHOLD = '20%';
+const PERCENT_THRESHOLD_PATTERN = /^(\d+)%$/;
+// Groups: whole part, decimal part, unit.
+const TOKEN_THRESHOLD_PATTERN = /^(\d+)(?:\.(\d+))?([km])?$/;
+const TOKEN_UNITS = Object.freeze({ k: 1000, m: 1000000 });
+const MAX_THRESHOLD_PERCENT = 99;
+
 const DEFAULTS = {
+    contextThreshold: DEFAULT_CONTEXT_THRESHOLD,
     fableAccess: FABLE_MODES.AUTO,
     round1: 'sonnet',
     round2: 'opus',
@@ -443,6 +454,89 @@ function setMaxRounds(n) {
     return updateConfigFile(target, data => { data.maxRounds = n; });
 }
 
+// Args:
+//   digits: the digits of a percent threshold.
+//   text: the normalised input.
+// Returns:
+//   { mode, value, text }, or null when outside 1 to MAX_THRESHOLD_PERCENT.
+function parsePercentThreshold(digits, text) {
+    const value = Number(digits);
+    if (value < 1 || value > MAX_THRESHOLD_PERCENT) return null;
+    return { mode: THRESHOLD_MODES.PERCENT, value, text };
+}
+
+// Args:
+//   match: a TOKEN_THRESHOLD_PATTERN match.
+//   text: the normalised input.
+// Returns:
+//   { mode, value, text }, value rounded down to whole tokens; null for a
+//   decimal with no unit, an unsafe integer or under MIN_THRESHOLD_TOKENS.
+function parseTokenThreshold(match, text) {
+    const [, whole, fraction = '', unit] = match;
+    if (fraction && !unit) return null;
+    const scale = unit ? TOKEN_UNITS[unit] : 1;
+    // Whole and decimal parts are scaled apart: 1.001 * 1000000 is not exact in floating point.
+    const value = Number(whole) * scale + Math.floor(Number(fraction) * scale / 10 ** fraction.length);
+    if (!Number.isSafeInteger(value) || value < MIN_THRESHOLD_TOKENS) return null;
+    return { mode: THRESHOLD_MODES.TOKENS, value, text };
+}
+
+// Parses a context threshold: a percent ("20%"), a token count ("200000",
+// "200k", "1.5m") or "off".
+//
+// Args:
+//   text: the value as text; trimmed and lower-cased before parsing.
+// Returns:
+//   { mode, value, text }: mode is one of THRESHOLD_MODES; value is the percent
+//   or the token count, null for off; text is the normalised input. Null when
+//   the input is not a valid threshold.
+function parseContextThreshold(text) {
+    if (typeof text !== 'string') return null;
+    const clean = text.trim().toLowerCase();
+    if (clean === THRESHOLD_MODES.OFF) return { mode: THRESHOLD_MODES.OFF, value: null, text: clean };
+    const percent = PERCENT_THRESHOLD_PATTERN.exec(clean);
+    if (percent) return parsePercentThreshold(percent[1], clean);
+    const tokens = TOKEN_THRESHOLD_PATTERN.exec(clean);
+    return tokens ? parseTokenThreshold(tokens, clean) : null;
+}
+
+// Args:
+//   v: any value.
+// Returns:
+//   true when v parses as a context threshold.
+function isContextThreshold(v) { return parseContextThreshold(v) !== null; }
+
+// The context threshold that applies in a repo. The repo file wins over the
+// user file; an invalid value warns and falls through to the next layer.
+//
+// Args:
+//   repoRoot: absolute path of the repo whose .claude/sdlc-review.json is read.
+// Returns:
+//   { mode, value, text, source, warnings }: mode, value and text as
+//   parseContextThreshold; source is 'repo config', 'user config' or 'default'.
+function resolveContextThreshold({ repoRoot } = {}) {
+    const layers = loadLayers(repoRoot);
+    const warnings = layerWarnings(layers);
+    const { value, source } = pickFromLayers(
+        layers, d => d[CONTEXT_THRESHOLD_KEY], isContextThreshold, CONTEXT_THRESHOLD_KEY, DEFAULTS.contextThreshold, warnings);
+    return { ...parseContextThreshold(value), source, warnings };
+}
+
+// Sets contextThreshold in the user file, keeping every other key. Creates the
+// file when missing. Writes through updateConfigFile, so it refuses what that
+// refuses.
+//
+// Args:
+//   text: a value parseContextThreshold accepts; stored trimmed and lower-cased.
+// Returns:
+//   { ok, path, error }: error is set only when ok is false.
+function setContextThreshold(text) {
+    const target = userConfigPath();
+    const parsed = parseContextThreshold(text);
+    if (!parsed) return { ok: false, path: target, error: `${CONTEXT_THRESHOLD_KEY} ${JSON.stringify(text)} is not valid` };
+    return updateConfigFile(target, data => { data[CONTEXT_THRESHOLD_KEY] = parsed.text; });
+}
+
 const FOLLOWUP_FIXES_SECTION = 'followupFixes';
 const FOLLOWUP_FIXES_KEYS = ['windowDays', 'lookbackDays', 'minSharedFiles', 'fixPattern', 'hotFilePercent', 'fixExcludePattern'];
 const FOLLOWUP_FIXES_PATTERN_KEY = 'fixPattern';
@@ -569,4 +663,4 @@ function setFollowupFixes(key, rawValue) {
     return res.ok ? res : { ...res, kind: SET_KIND_FILE };
 }
 
-module.exports = { SET_KIND_VALUE, resolveSonar, resolveVerify, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };
+module.exports = { CONTEXT_THRESHOLD_KEY, THRESHOLD_MODES, MIN_THRESHOLD_TOKENS, parseContextThreshold, resolveContextThreshold, setContextThreshold, SET_KIND_VALUE, resolveSonar, resolveVerify, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };

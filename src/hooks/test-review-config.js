@@ -616,6 +616,66 @@ console.log('\nfollowupFixes resolve and set:');
     clearUserCfg();
 }
 
+console.log('\ncontextThreshold:');
+{
+    // text, mode, value; a null mode means the text does not parse.
+    const THRESHOLD_CASES = [
+        ['20%', 'percent', 20],
+        ['200k', 'tokens', 200000],
+        ['1.5m', 'tokens', 1500000],
+        ['200000', 'tokens', 200000],
+        ['off', 'off', null],
+        ['OFF', 'off', null],
+        ['0%', null],
+        ['100%', null],
+        ['5k', null],
+        ['abc', null],
+        ['', null],
+    ];
+    for (const [text, mode, value] of THRESHOLD_CASES) {
+        assert(`parseContextThreshold ${JSON.stringify(text)}`, cfg.parseContextThreshold(text),
+            mode === null ? null : { mode, value, text: text.toLowerCase() });
+    }
+
+    const ct = newRepo('context-threshold');
+    const look = () => {
+        const x = cfg.resolveContextThreshold({ repoRoot: ct });
+        return [x.text, x.mode, x.value, x.source, x.warnings.length];
+    };
+    clearUserCfg();
+    assert('contextThreshold default', look(), ['20%', 'percent', 20, 'default', 0]);
+    writeUserCfg({ contextThreshold: '200k' });
+    assert('contextThreshold user', look(), ['200k', 'tokens', 200000, 'user config', 0]);
+    writeRepoCfg(ct, { contextThreshold: 'off' });
+    assert('contextThreshold repo wins', look(), ['off', 'off', null, 'repo config', 0]);
+    writeRepoCfg(ct, { contextThreshold: '5k' });
+    assert('contextThreshold invalid repo falls through', look(), ['200k', 'tokens', 200000, 'user config', 1]);
+    assert('contextThreshold warning names the repo file',
+        cfg.resolveContextThreshold({ repoRoot: ct }).warnings[0].includes(cfg.repoConfigPath(ct)), true);
+
+    const readUser = () => JSON.parse(fs.readFileSync(userFile, 'utf-8'));
+    writeUserCfg({ round1: 'haiku', maxRounds: 3 });
+    assert('setContextThreshold stores the trimmed lower-case text, other keys kept',
+        [cfg.setContextThreshold(' 1.5M ').ok, readUser()], [true, { round1: 'haiku', maxRounds: 3, contextThreshold: '1.5m' }]);
+    assert('setContextThreshold rejects a bad value, file unchanged',
+        [cfg.setContextThreshold('100%').ok, readUser().contextThreshold], [false, '1.5m']);
+
+    const cli = path.join(__dirname, 'review-config-cli.js');
+    const run = (...args) => spawnSync('node', [cli, 'context-threshold', ...args, '--repo', ct], { cwd: sb, encoding: 'utf-8', env: process.env });
+    fs.rmSync(path.join(ct, '.claude', 'sdlc-review.json'));
+    let res = run('show');
+    assert('context-threshold show', [res.status, JSON.parse(res.stdout || '{}').text, JSON.parse(res.stdout || '{}').source], [0, '1.5m', 'user config']);
+    res = run('set', 'off');
+    assert('context-threshold set off', [res.status, JSON.parse(res.stdout || '{}'), readUser().contextThreshold],
+        [0, { contextThreshold: 'off', path: userFile, warnings: [] }, 'off']);
+    writeRepoCfg(ct, { contextThreshold: '50%' });
+    res = run('set', '30%');
+    assert('context-threshold set warns when a repo file wins', [res.status, JSON.parse(res.stdout || '{}').warnings?.length], [0, 1]);
+    res = run('set', '5k');
+    assert('context-threshold set bad value exits 2, file unchanged', [res.status, readUser().contextThreshold], [2, '30%']);
+    clearUserCfg();
+}
+
 fs.rmSync(sb, { recursive: true, force: true });
 
 const hookSrc = fs.readFileSync(path.join(__dirname, 'session-start-instructions.js'), 'utf8');

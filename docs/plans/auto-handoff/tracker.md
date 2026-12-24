@@ -1,6 +1,6 @@
 RUN: docs/plans/auto-handoff.md, revision 2. Branch: auto-handoff. Started: 24 Dec 2026.
 BUDGET: eight steps (T1). Nothing spent on steps.
-IN FLIGHT: S2, review round 1
+IN FLIGHT: S3, implementer
 TREE: staged nothing; unstaged clean for steps. Worktrees open: none
 DISPOSITIONS:
 
@@ -61,7 +61,7 @@ STEP S1: PASS (cb6ed85, 1389ca0); round 2 code-reviewer-deep PASS, three citatio
            trust is needed to load the module; S8 documents it.
   budget:  about 40 of 40 tool calls, one round
 
-STEP S2: IN FLIGHT (review)
+STEP S2: PASS (3e43f06)
   gate:    greps 5 and 1; id grep empty; no src/hooks/commands/tools changes; baseline rc 0
   reports: reports/S2-implementer-1.md
   disagreements: P5's table row asks the model to run the skill; command.run runs it directly (S7).
@@ -69,4 +69,16 @@ STEP S2: IN FLIGHT (review)
            logged no SubagentStop (one case each). S4-S6 need amending at the owner break.
   decisions: P1 scored "yes, after consent" (workspace trust). S8 documents it.
   budget:  about 25 of 40 tool calls, one round
+  reviews: code-reviewer round 1 PASS. A first attempt died on the API key budget cap, no verdict.
+  open:    should-fix not yet in the findings: after an interim agent report, status read idle while that
+           agent's background command still ran (mod-run2.log, one case). So idle does not mean agents done.
+           Three advisories on tags and citations, not applied.
+
+AMENDMENT at the owner break, 24 Dec 2026 (no plan review round left; per-commit review still applies)
+  1. S7 runs sdlc:handoff with command.run, not a prompt.
+  2. Owner: the handoff gives the new session context on every running agent and what it was asked.
+     Ledger gains prompt excerpt, outputFile, messaged and killed lines; S5 also hooks SendMessage and
+     TaskStop. SendMessage tool_input key `to` is from the tool schema, not probed: S5 checks it.
+  3. Findings: status can read idle while an agent still has work pending (mod-run2.log, one case).
+  S7b is not built: Mod enabled: yes.
 

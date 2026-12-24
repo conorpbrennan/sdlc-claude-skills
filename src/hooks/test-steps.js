@@ -61,6 +61,7 @@ const CASES = [
     { name: 'default on', user: null, repo: null, files: [], step: 'read-trim', on: true, source: 'default', warn: '' },
     { name: 'user area off', user: { steps: { orchestration: false } }, repo: null, files: [], step: 'read-trim', on: false, source: 'user', warn: '' },
     { name: 'user step off inside an on area', user: { steps: { orchestration: { 'read-trim': false } } }, repo: null, files: [], step: 'read-trim', on: false, source: 'user', warn: '' },
+    { name: 'auto-handoff off inside an on orchestration area', user: { steps: { orchestration: { enabled: true, 'auto-handoff': false } } }, repo: null, files: [], step: 'auto-handoff', on: false, source: 'user', warn: '' },
     { name: 'user area off, step true: step wins', user: { steps: { orchestration: { enabled: false, 'read-trim': true } } }, repo: null, files: [], step: 'read-trim', on: true, source: 'user', warn: '' },
     { name: 'repo off non-guard beats user on', user: { steps: { hygiene: true } }, repo: { steps: { hygiene: false } }, files: [], step: 'pre-commit-hygiene', on: false, source: 'repo', warn: '' },
     { name: 'repo on beats user off', user: { steps: { hygiene: false } }, repo: { steps: { hygiene: true } }, files: [], step: 'pre-commit-hygiene', on: true, source: 'repo', warn: '' },
@@ -99,7 +100,7 @@ for (const c of CASES) {
 {
     const all = [].concat(...Object.values(steps.AREAS).map(a => a.steps));
     assert('areasShape: each id in exactly one area', new Set(all).size, all.length);
-    assert('areasShape: 27 steps', all.length, 27);
+    assert('areasShape: 28 steps', all.length, 28);
     assert('areasShape: guards', Object.keys(steps.AREAS).filter(k => steps.AREAS[k].guard).sort(), ['commit-conventions', 'review', 'tdd']);
     assert('areasShape: frozen', Object.isFrozen(steps.AREAS), true);
     scratch(null, null, []);
