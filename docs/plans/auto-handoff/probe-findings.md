@@ -1,9 +1,10 @@
 # auto-handoff S1: probe findings
 
-A mod loads from a plugin installed from a git marketplace. It needs workspace trust and no extra
-setting. `file://` is not accepted as a marketplace source. A mod cannot submit a slash command with
-`$.prompt.submit`; `$.command.run` works. `tool_response.agentId` links an Agent dispatch to its
-SubagentStop.
+CONFIRMED: a mod loads from a plugin installed from a git marketplace.
+CONFIRMED: it needs workspace trust. INFERRED: it needs no extra setting (the environment was not
+isolated; other machines are GUESSED). CONFIRMED: `file://` is not accepted as a marketplace source.
+CONFIRMED: a mod cannot submit a slash command with `$.prompt.submit`. CONFIRMED: `$.command.run`
+works. CONFIRMED: `tool_response.agentId` links an Agent dispatch to its SubagentStop.
 
 Claude Code 2.1.355, run 24 Dec 2026. Tags: CONFIRMED (seen in a logged run), INFERRED (follows from a
 run, not seen directly), GUESSED (not tested). Logs are in `tmp/auto-handoff/out/` (gitignored).
@@ -25,11 +26,15 @@ B is a separate one-commit repo that replaces A, not a child of A.
   module's `session.start` hook ran. No `--plugin-dir`.
 - CONFIRMED (`debug-installed.log`): the module is held until the workspace is trusted ("hooks modules
   not loaded until workspace trust is accepted").
-- CONFIRMED: the scratch `settings.json` held two keys, `extraKnownMarketplaces` and `enabledPlugins`.
-  Nothing else was set to enable modules.
+- CONFIRMED (`tmp/auto-handoff/probe-home/settings.json.backup.2026-12-24T183255-pre-sdlc-model`):
+  the scratch `settings.json` held two keys, `extraKnownMarketplaces` and `enabledPlugins`. Nothing else
+  was set to enable modules. Later sessions changed `settings.json`; the live
+  file now also has `model`.
 - INFERRED: no environment variable is needed. None was set for this. The session inherited the shell
   environment, so this was not isolated.
 - GUESSED: another machine or account loads modules the same way.
+- GUESSED: a user who had already trusted the workspace and run 0.1.0 before updating loads the module
+  too. Not tested.
 - CONFIRMED (`cli.log`): `claude plugin validate` accepts `modules` in `hooks.json`. Exit 0. It lists
   the module's hooks and `$` calls.
 

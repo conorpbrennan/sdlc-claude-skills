@@ -1,6 +1,6 @@
 RUN: docs/plans/auto-handoff.md, revision 2. Branch: auto-handoff. Started: 24 Dec 2026.
 BUDGET: eight steps (T1). Nothing spent on steps.
-IN FLIGHT: S1, implementer
+IN FLIGHT: S1, review round 2 of the fix
 TREE: staged nothing; unstaged clean for steps. Worktrees open: none
 DISPOSITIONS:
 
@@ -47,3 +47,17 @@ Cut job
 
 DECISIONS-OPEN:
 AS BUILT:
+
+STEP S1: FAILED ROUND 1 (fix applied, round 2 running)
+  commit:  cb6ed85
+  gate:    findings has 4 headings; no ids; no src/hooks/commands/tools changes; baseline rc 0
+  reports: reports/S1-implementer-1.md, reports/S1-fix-1.md
+  reviews: code-reviewer round 1 FAIL: opening claims untagged; one CONFIRMED claim cited no log. The tracker
+           was also edited during that review, which the reviewer counts as a tree change.
+  disagreements: file:// is rejected as a marketplace source, loopback smart HTTP used. A mod cannot
+           submit a slash command; command.run runs it. commands/handoff.md reads `auto x` as a slug.
+  decisions: docs-only commit passed the hook with no block, so the review runs after the commit.
+           S7 will run the handoff with command.run from the timer (amend at the S2 break). Workspace
+           trust is needed to load the module; S8 documents it.
+  budget:  about 40 of 40 tool calls, one round
+
