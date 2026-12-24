@@ -631,6 +631,11 @@ console.log('\ncontextThreshold:');
         ['5k', null],
         ['abc', null],
         ['', null],
+        ['10000', 'tokens', 10000],
+        ['9999', null],
+        ['1%', 'percent', 1],
+        ['99%', 'percent', 99],
+        ['10000.5', null],
     ];
     for (const [text, mode, value] of THRESHOLD_CASES) {
         assert(`parseContextThreshold ${JSON.stringify(text)}`, cfg.parseContextThreshold(text),

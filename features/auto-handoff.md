@@ -20,12 +20,25 @@
 - commands/context-threshold.md
 - docs/plans/auto-handoff.md
 - docs/plans/auto-handoff/tracker.md
+- src/hooks/auto-handoff-cli.js
+- src/hooks/lib/auto-handoff.js
 - src/hooks/lib/review-config.js
 - src/hooks/lib/steps.js
 - src/hooks/review-config-cli.js
+- src/hooks/test-auto-handoff.js
 - src/hooks/test-review-config.js
 - src/hooks/test-steps.js
+- src/test-plugin-layout.js
 
 ## History
 
-<!-- populated on commit -->
+- 2026-12-24 `d7bc538` — auto-handoff S3: context threshold setting, command and step id
+  - .claude-plugin/plugin.json
+  - commands/context-threshold.md
+  - docs/plans/auto-handoff.md
+  - docs/plans/auto-handoff/tracker.md
+  - src/hooks/lib/review-config.js
+  - src/hooks/lib/steps.js
+  - src/hooks/review-config-cli.js
+  - src/hooks/test-review-config.js
+  - src/hooks/test-steps.js

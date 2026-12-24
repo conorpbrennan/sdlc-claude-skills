@@ -186,14 +186,14 @@ What S1 and S2 change, by outcome:
 | findings file (run directory, probe-findings) | S1, S2 | S3-S8, owner | headings `## Enable`, `## Submit`, `## Agent hook`, `## Mod test` (S1); `## Survivors`, `## Draft`, `## Waiting`, `## Auto-compact`, `## Outcome` (S2); `## Outcome` ends with `Mod enabled: yes` or `Mod enabled: no` |
 | `contextThreshold` key | S3 | S4, S8 | string in `sdlc-review.json`: `<1-99>%`, `<n>k`, `<n>m`, `<n>` (tokens, at least 10000) or `off`; default `20%` |
 | `parseContextThreshold(text)` | S3 | S3, S4 | `{mode: 'percent'\|'tokens'\|'off', value: number\|null}` or `null` when invalid |
-| `resolveContextThreshold({repoRoot})` | S3 | S4 | `{threshold: {mode, value, text}, source: 'repo config'\|'user config'\|'default', warnings}` |
+| `resolveContextThreshold({repoRoot})` | S3 | S4 | `{mode, value, text, source: 'repo config'\|'user config'\|'default', warnings}` |
 | `context-threshold show \| set <v>` on `src/hooks/review-config-cli.js` | S3 | command file, S8 | stdout one JSON line `{mode, value, text, source, warnings}`; exit 2 usage or invalid, 1 unwritable |
 | step id `auto-handoff` | S3 | S4, S5, S7, S7b | in `AREAS.orchestration.steps`; default on |
 | `STATE_DIR_ENV`, state dir | S4 | S5, S7 tests | `'SDLC_AUTO_HANDOFF_DIR'`; default `path.join(os.tmpdir(), 'sdlc-auto-handoff')` |
-| ledger file | S4 | S4 | state dir, file SID.agents.jsonl (SID with `[^\w.-]` as `_`), append-only, one of these per line: `{agentId, name, description, subagentType, prompt, outputFile, at}`, `{stop: agentId}`, `{messaged: idOrName}`, `{killed: idOrName}`, `{to: newSid}` |
+| ledger file | S4 | S4 | state dir, file SID.agents.jsonl (SID with `[^\w.-]` as `_`), append-only, one of these per line: `{agentId, name, description, subagentType, prompt, outputFile, at}`, `{stop: agentId}`, `{messaged: idOrName, text}` (text cut to `PROMPT_EXCERPT_CHARS`), `{killed: idOrName}`, `{to: newSid}` |
 | pending pointer | S4 | S4 | state dir, file SID.pending.json: `{path, at}`; read once, then deleted |
 | `REQUIRED_SECTIONS` | S4 | S4, S6 | the six `## ` headings of the template in `commands/handoff.md`, verbatim |
-| `validateHandoff(text, running)` | S4 | S4 CLI | `{ok: boolean, missing: string[]}`: a missing heading, or an agent whose id and non-empty name are both absent from the In flight section |
+| `validateHandoff(text, running)` | S4 | S4 CLI | `{ok: boolean, missing: string[]}`: a missing heading, or an agent whose id is absent from the In flight section |
 | `overThreshold(threshold, context)` | S4 | S4 CLI | boolean, true at or over; `context` is `{tokens?, percent?}`; false when the figure it needs is absent or mode is off |
 | `src/hooks/auto-handoff-cli.js` | S4 | S6, S7, S7b | `agents --session S` -> JSON list; `ready --session S <path>` -> exit 0 and writes the pointer, else exit 1 and JSON `{missing}`; `take --session S` -> JSON `{path}` or `null`; `carry --from A --to B` -> JSON `{moved}`; `check --session S --tokens N [--percent P] [--repo R]` (R defaults to cwd) -> JSON `{fire, mode, value, reason}`; exit 2 on usage |
 | `src/hooks/agent-ledger.js` wiring | S5 | S7 | PostToolUse matcher `Agent\|SendMessage\|TaskStop`, and SubagentStop, in `hooks/hooks.json` |
@@ -324,18 +324,27 @@ BUDGET: about 30 tool calls; baseline. One round.
 
 **S4. `src/hooks/lib/auto-handoff.js` and its CLI hold the ledger, the pointer, validation and the check.**
 NEW `src/hooks/lib/auto-handoff.js`, `src/hooks/auto-handoff-cli.js`, `src/hooks/test-auto-handoff.js`.
-EXTEND `src/test-plugin-layout.js` (add `auto-handoff-cli.js` to `NOT_HOOKS`).
+EXTEND `src/test-plugin-layout.js` (add `auto-handoff-cli.js` to `NOT_HOOKS`),
+`src/hooks/test-review-config.js` (S3 review: add `THRESHOLD_CASES` rows `10000`, `9999`, `1%`, `99%`,
+`10000.5`).
 
 WHAT TO BUILD:
 - The exports and file shapes in the seam table. Never throws: a broken ledger line is skipped, a
   broken pointer is `null`. The ledger is appended, never rewritten; other writes atomic (section 2).
-- Listed means no `killed` line, and either no `stop` line or a `messaged` line (then marked
-  `mayHaveFinished: true`: a messaged agent reports one stop while still working). `messaged` and
-  `killed` match by id or name; `carryAgents` copies an entry's `messaged` lines. `prompt` is cut to
-  `PROMPT_EXCERPT_CHARS = 500`; ledger files are mode 0600. `recordStop` appends to its
-  own session's file first, then to each `to` target down the chain, and keeps an unknown id.
-  `carryAgents(from, to)` appends the `to` line to `from` first, then reads and appends `from`'s running
-  entries.
+- The ledger is replayed once, in line order, into one map of agentId to state. A `messaged` or
+  `killed` target that equals a recorded agentId applies to that agent; otherwise it is a name and
+  applies to the latest agent of that name still listed at that line. A `messaged` name with no listed
+  agent applies to the latest recorded agent of that name (the message resumes it). `killed` removes
+  only agents already recorded. A `stop` counts even for an id not yet recorded.
+- Listed means not killed, and either no `stop` or a `messaged` (then marked
+  `mayHaveFinished: true`: a messaged agent reports one stop while still working).
+- `carryAgents(from, to)` appends the `to` line to `from` first, then reads `from` and writes each
+  listed entry and its `messaged` lines, addressed by agentId.
+- `validateHandoff` requires each listed agent's id in "## In flight"; a name is not enough.
+- `ready` removes any earlier pointer before doing anything else. Only a missing ledger file is an
+  empty ledger; on any other read error `ready` and `agents` exit 1 with `error` in the JSON line.
+- `prompt` is cut to `PROMPT_EXCERPT_CHARS = 500`; ledger files are mode 0600. `recordStop` appends to
+  its own session's file first, then to each `to` target down the chain, and keeps an unknown id.
 - `REQUIRED_SECTIONS` copied verbatim from the template in `commands/handoff.md`; a test reads that
   file and asserts every heading is present.
 - `check` returns `fire: false` with a reason when the step is off (`stepState('auto-handoff')`), the
@@ -361,7 +370,7 @@ GATE: `node src/hooks/test-auto-handoff.js` exits 0 and the baseline gate.
 REVIEW:
 1. Can session A's `take` ever return session B's pointer?
 2. Does a second `take` return `null` even when the first was interrupted after reading?
-3. Does validation match agents by id or name inside the In flight section only?
+3. Does validation match agents by id inside the In flight section only?
 4. Does any path throw on a missing or malformed file?
 FAIL if: a pointer readable twice; a cross-session read; a throw on bad input; state in `check`.
 
@@ -373,16 +382,17 @@ NEW `src/hooks/agent-ledger.js`, `src/hooks/test-agent-ledger.js`.
 EXTEND `hooks/hooks.json`, `src/test-plugin-layout.js` (the frozen wiring).
 
 WHAT TO BUILD:
-- PostToolUse with `tool_name` `Agent`: `recordDispatch` with the id named in the findings
+- PostToolUse with `tool_name` `Agent`: `recordAgent` with the id named in the findings
   `## Agent hook`, `name`, `description`, `subagent_type`, `prompt`, `outputFile`.
-- PostToolUse `SendMessage`: `recordMessage(session_id, tool_input.to)`. PostToolUse `TaskStop`:
-  `recordKill(session_id, tool_input.task_id)`. A target not in the ledger is ignored by the reader.
+- PostToolUse `SendMessage`: `recordMessage(session_id, tool_input.to, tool_input.message)`.
+- PostToolUse `TaskStop`: `recordKilled(session_id, tool_input.task_id)`. A target not in the ledger is
+  ignored by the reader.
 - SubagentStop: `recordStop(session_id, agent_id)`.
 - Silent always: no stdout, exit 0. Does nothing when the `auto-handoff` step is off.
 - Wire a PostToolUse block with matcher `Agent|SendMessage|TaskStop` and a new SubagentStop block, timeout 5.
 
-IMPORTS: `src/hooks/lib/auto-handoff.js` (`recordDispatch`, `recordStop`, `recordMessage`,
-`recordKill`); `src/hooks/lib/steps.js`.
+IMPORTS: `src/hooks/lib/auto-handoff.js` (`recordAgent`, `recordStop`, `recordMessage`,
+`recordKilled`); `src/hooks/lib/steps.js`.
 ASSUMES LANDED: S4.
 MUST NOT TOUCH: `src/hooks/orchestrator-mode.js`, `src/hooks/lib/auto-handoff.js`.
 
