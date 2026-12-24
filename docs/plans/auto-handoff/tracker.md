@@ -1,6 +1,6 @@
 RUN: docs/plans/auto-handoff.md, revision 2. Branch: auto-handoff. Started: 24 Dec 2026.
 BUDGET: eight steps (T1). Nothing spent on steps.
-IN FLIGHT: S1, review round 2 of the fix
+IN FLIGHT: S2, review round 1
 TREE: staged nothing; unstaged clean for steps. Worktrees open: none
 DISPOSITIONS:
 
@@ -48,7 +48,7 @@ Cut job
 DECISIONS-OPEN:
 AS BUILT:
 
-STEP S1: FAILED ROUND 1 (fix applied, round 2 running)
+STEP S1: PASS (cb6ed85, 1389ca0); round 2 code-reviewer-deep PASS, three citation advisories not applied
   commit:  cb6ed85
   gate:    findings has 4 headings; no ids; no src/hooks/commands/tools changes; baseline rc 0
   reports: reports/S1-implementer-1.md, reports/S1-fix-1.md
@@ -60,4 +60,13 @@ STEP S1: FAILED ROUND 1 (fix applied, round 2 running)
            S7 will run the handoff with command.run from the timer (amend at the S2 break). Workspace
            trust is needed to load the module; S8 documents it.
   budget:  about 40 of 40 tool calls, one round
+
+STEP S2: IN FLIGHT (review)
+  gate:    greps 5 and 1; id grep empty; no src/hooks/commands/tools changes; baseline rc 0
+  reports: reports/S2-implementer-1.md
+  disagreements: P5's table row asks the model to run the skill; command.run runs it directly (S7).
+           SendMessage to a busy agent gave an interim SubagentStop then a final one; a TaskStop'd agent
+           logged no SubagentStop (one case each). S4-S6 need amending at the owner break.
+  decisions: P1 scored "yes, after consent" (workspace trust). S8 documents it.
+  budget:  about 25 of 40 tool calls, one round
 
