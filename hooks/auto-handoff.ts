@@ -139,7 +139,8 @@ async function evaluate($: EngineInterface, sid: string, s: Session): Promise<vo
 // Returns:
 //   Whether the session is quiet enough to act on.
 async function isQuiet($: EngineInterface, s: Session): Promise<boolean> {
-    if (s.answer.trim().endsWith(QUESTION_MARK)) return false;
+    // An aborted or failed turn means the owner or the API cut in: wait.
+    if (s.reason !== ANSWERED || s.answer.trim().endsWith(QUESTION_MARK)) return false;
     const info = await $.session.info();
     if (info.state?.status === WAITING) return false;
     const box = await $.prompt.read();
@@ -277,6 +278,11 @@ export const register: Register = (on) => {
         const s = stateFor(sessions, await $.session.id());
         s.context = e.context;
         if (e.context.tokens !== undefined) s.baseline ??= e.context;
+        return next(e);
+    });
+    // Also raised by /clear: an ended session must not act if it is resumed.
+    on('session.end', ($, e, next) => {
+        sessions.delete(e.sessionId);
         return next(e);
     });
     on('turn.start', async ($, e, next) => {

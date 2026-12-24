@@ -17,6 +17,11 @@ const measure = tokens => ({ measure: tokens });
 const start = { start: true };
 const end = (answer = 'ok', extra = {}) => ({ end: answer, extra });
 const agentEnd = end('sub', { agentId: 'a1' });
+const cut = reason => end('', { reason, isAborted: reason === 'aborted' });
+const quiet = { quiet: true };
+const sessionEnd = { sessionEnd: true };
+const switchTo = sid => ({ sid });
+const carryFails = { carryFails: 'ledger locked' };
 const tick = { tick: true };
 const status = value => ({ status: value });
 const draft = text => ({ draft: text });
@@ -60,6 +65,20 @@ const ROWS = [
     { name: 'a new id after clear is armed afresh',
         events: [...cross, ...written, measure(20), ...turn, tick, measure(150), ...turn, tick, tick],
         expected: { ...done, commands: [HANDOFF, 'clear', `sdlc:handoff auto ${NEXT_SID}`] } },
+    { name: 'an aborted turn while armed waits for an answered one',
+        events: [...cross, start, cut('aborted'), tick, tick, quiet, ...turn, tick], expected: asked },
+    { name: 'an error turn while armed waits for an answered one',
+        events: [...cross, start, cut('error'), tick, tick, quiet, ...turn, tick], expected: asked },
+    { name: 'an aborted handoff turn never takes or clears, one notice',
+        events: [...cross, tick, start, cut('aborted'), tick, tick, ...turn, tick],
+        expected: { ...asked, notices: ['/sdlc:handoff'] } },
+    { name: 'a failed carry still resumes, one notice',
+        events: [carryFails, ...cross, ...written],
+        expected: { ...done, notices: ['ledger locked'] } },
+    { name: 'an ended session keeps no state to clear from',
+        events: [...cross, tick, start, end(HANDOFF_END), draft('x'), tick, tick, sessionEnd,
+            switchTo(NEXT_SID), tick, switchTo(SID), draft(''), tick, tick],
+        expected: { ...asked, takes: 1 } },
 ];
 
 // Answers the mocked CLI: check fires at THRESHOLD, take returns the row's path.
@@ -72,7 +91,7 @@ const ROWS = [
 function cliReply(argv, world) {
     const [, , command] = argv;
     if (command === 'check') return { fire: Number(argv[argv.indexOf('--tokens') + 1]) >= THRESHOLD };
-    if (command === 'carry') return { moved: 1 };
+    if (command === 'carry') return world.carryError ? { error: world.carryError } : { moved: 1 };
     world.takes++;
     return world.takePath === null ? null : { path: world.takePath };
 }
@@ -84,9 +103,10 @@ function cliReply(argv, world) {
 // Returns:
 //   The world: what the mocks answer with and what they recorded.
 function mockWorld(on) {
-    const world = { sid: SID, status: 'idle', draft: '', takePath: HANDOFF_PATH, takes: 0, commands: [], submits: [], notices: [] };
+    const world = { sid: SID, status: 'idle', draft: '', takePath: HANDOFF_PATH, takes: 0, carryError: '', commands: [], submits: [], notices: [] };
     on('session.start', ($, e) => ({ cwd: e.cwd }));
     on('session.measure', () => ({ changed: [] }));
+    on('session.end', ($, e) => ({ sessionId: e.sessionId }));
     on('turn.start', ($, e) => ({ turnId: e.turnId }));
     on('turn.complete', ($, e) => ({ text: e.answer }));
     on('session.id', () => ({ value: world.sid }));
@@ -126,6 +146,10 @@ async function play($, world, clock, event) {
     if ('start' in event) return $.turn.start({ text: 'go', turnId: 't' });
     if ('end' in event) return $.turn.complete({ answer: event.end, durationMs: 1, isAborted: false, turnId: 't', reason: 'answer', ...event.extra });
     if ('tick' in event) return clock.advance(TICK_MS);
+    if ('sessionEnd' in event) return $.session.end({ reason: 'clear', sessionId: world.sid, resume: { id: world.sid } });
+    if ('quiet' in event) expect(world.commands).toEqual([]);
+    if ('sid' in event) world.sid = event.sid;
+    if ('carryFails' in event) world.carryError = event.carryFails;
     if ('status' in event) world.status = event.status;
     if ('draft' in event) world.draft = event.draft;
     if ('takes' in event) world.takePath = event.takes;

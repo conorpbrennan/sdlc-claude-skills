@@ -37,6 +37,14 @@
 
 ## History
 
+- 2026-12-24 `a9b5404` — auto-handoff S7: mod that hands off, clears and resumes past the threshold
+  - .claude-plugin/plugin.json
+  - docs/plans/auto-handoff/tracker.md
+  - hooks/auto-handoff.test.ts
+  - hooks/auto-handoff.ts
+  - hooks/hooks.json
+  - src/test-plugin-layout.js
+
 - 2026-12-24 `64a72ec` — auto-handoff S5: record agents as they are started, messaged or stopped
   - .claude-plugin/plugin.json
   - docs/plans/auto-handoff.md
