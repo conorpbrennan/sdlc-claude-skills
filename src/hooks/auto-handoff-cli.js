@@ -9,7 +9,8 @@
 //
 // Prints one JSON line. Exit 2 on a usage error. ready first removes any earlier
 // pointer, and exits 1 when the handoff is refused or the pointer cannot be
-// removed or written. ready and agents exit 1 when the ledger cannot be read.
+// removed or written. ready and agents exit 1 when the ledger cannot be read,
+// carry when it cannot be read or written.
 // The repo defaults to the cwd.
 'use strict';
 
@@ -24,6 +25,7 @@ const EXIT_OK = 0;
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
 const LEDGER_UNREADABLE = 'could not read the ledger';
+const LEDGER_NOT_CARRIED = 'could not carry the ledger';
 const USAGE = 'usage: auto-handoff-cli.js agents --session <sid> | ready --session <sid> <path> | take --session <sid> | carry --from <sid> --to <sid> | check --session <sid> --tokens <n> [--percent <p>] [--repo <path>]';
 
 // A flag with no value (last on the line, or followed by another flag) is a
@@ -97,6 +99,15 @@ function agentsCmd({ flags }) {
 }
 
 // Args:
+//   args: parsed args; flags.from and flags.to.
+// Returns:
+//   The exit code: 1 when the ledger cannot be carried.
+function carryCmd({ flags }) {
+    const moved = carryAgents(flags.from, flags.to);
+    return moved === null ? reply({ error: LEDGER_NOT_CARRIED }, EXIT_REFUSED) : reply({ moved });
+}
+
+// Args:
 //   args: parsed args; flags.tokens, and optionally flags.percent and flags.repo.
 // Returns:
 //   The exit code.
@@ -125,7 +136,7 @@ const COMMANDS = Object.freeze({
             return reply(file === null ? null : { path: file });
         },
     },
-    carry: { needs: ['from', 'to'], positionals: 0, run: ({ flags }) => reply({ moved: carryAgents(flags.from, flags.to) }) },
+    carry: { needs: ['from', 'to'], positionals: 0, run: carryCmd },
     check: { needs: ['session', 'tokens'], positionals: 0, run: checkCmd },
 });
 

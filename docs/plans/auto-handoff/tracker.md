@@ -1,6 +1,6 @@
 RUN: docs/plans/auto-handoff.md, revision 2. Branch: auto-handoff. Started: 24 Dec 2026.
 BUDGET: eight steps (T1). Nothing spent on steps.
-IN FLIGHT: S4, review round 2
+IN FLIGHT: S5, implementer
 TREE: staged nothing; unstaged clean for steps. Worktrees open: none
 DISPOSITIONS:
 
@@ -89,7 +89,7 @@ STEP S3: PASS (d7bc538)
   disagreements: resolveContextThreshold returns a flat shape, not the seam row's nested one. Seam row amended.
   decisions: boundary rows for the threshold table move to S4. README entry is S8.
 
-STEP S4: FAILED ROUND 1 (fixed, round 2 running)
+STEP S4: PASS (3531df6)
   reviews: code-reviewer round 1 FAIL: a refused ready kept the old pointer; a kill by name dropped a later
            agent; an unreadable ledger read as empty. Root causes: unordered matching by reusable names; the
            check failed open.
@@ -97,4 +97,6 @@ STEP S4: FAILED ROUND 1 (fixed, round 2 running)
   decisions: messages keep their text. Handoffs must name agents by id.
   open:    a torn ledger line is skipped; stopped agents are not carried across a clear; the default state
            dir is shared by all users of a host.
+  round 2: code-reviewer-deep PASS. Three should-fix items moved to S5: take after a later dispatch, carry
+           hiding an unreadable ledger, check(null).
 

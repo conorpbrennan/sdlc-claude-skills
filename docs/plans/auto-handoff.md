@@ -394,7 +394,15 @@ WHAT TO BUILD:
 IMPORTS: `src/hooks/lib/auto-handoff.js` (`recordAgent`, `recordStop`, `recordMessage`,
 `recordKilled`); `src/hooks/lib/steps.js`.
 ASSUMES LANDED: S4.
-MUST NOT TOUCH: `src/hooks/orchestrator-mode.js`, `src/hooks/lib/auto-handoff.js`.
+MUST NOT TOUCH: `src/hooks/orchestrator-mode.js`.
+
+ALSO (S4 review, round 2), EXTEND `src/hooks/lib/auto-handoff.js`, `src/hooks/auto-handoff-cli.js`,
+`src/hooks/test-auto-handoff.js`:
+- `recordAgent` and `recordMessage` remove that session's pending pointer, so an agent dispatched or
+  messaged after `ready` makes `take` return `null`.
+- `carryAgents` returns `null` on an unreadable ledger or a failed append; the CLI exits 1 with `error`.
+- `check(null)` does not throw.
+Each gets a test row first.
 
 TESTS FIRST: `src/hooks/test-agent-ledger.js`, a table (columns event, input, ledger after) with rows
 dispatch running, stop before dispatch not running, stop removes, unknown stop adds nothing running,

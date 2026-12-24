@@ -125,7 +125,26 @@ assert('broken lines are skipped', ids('H'), ['h1']);
 fs.mkdirSync(ledger('dir'));
 assert('unreadable ledger and bad input do not throw',
     [ah.runningAgents('dir'), ah.recordStop('dir', 'x'), ah.recordAgent('A', null), ah.recordStop('', 'x'), ids(undefined), ah.carryAgents('dir', 'A')],
-    [null, false, false, false, [], 0]);
+    [null, false, false, false, [], null]);
+
+const AFTER_READY = [
+    // name, what happens after ready
+    ['an agent dispatched after ready drops the pointer', sid => ah.recordAgent(sid, agent('p1', 'late'))],
+    ['an agent messaged after ready drops the pointer', sid => ah.recordMessage(sid, 'p1', 'more')],
+];
+AFTER_READY.forEach(([name, event], i) => {
+    ah.writePending(`W${i}`, '/h/w.md');
+    event(`W${i}`);
+    assert(name, ah.takePending(`W${i}`), null);
+});
+
+ah.recordAgent('X', agent('x1', 'one'));
+assert('carry to an unwritable ledger is null', ah.carryAgents('X', 'dir'), null);
+const readFile = fs.readFileSync;
+fs.readFileSync = () => { throw new Error('unreadable'); };
+const unread = ah.carryAgents('X', 'Y');
+fs.readFileSync = readFile;
+assert('carry from an unreadable ledger is null', unread, null);
 
 const RECORD = { agent: ah.recordAgent, stop: ah.recordStop, message: ah.recordMessage, kill: ah.recordKilled };
 const REPLAY_CASES = [
@@ -179,6 +198,8 @@ for (const [name, config, figures, fire, mode, value, reason] of CHECK_CASES) {
 fs.rmSync(userFile);
 assert('overThreshold without a threshold or context', [ah.overThreshold(null, { percent: 99 }), ah.overThreshold({ mode: 'percent', value: 1 })], [false, false]);
 
+assert('check(null) does not fire or throw', ah.check(null).fire, false);
+
 console.log('\nCLI:');
 ah.recordAgent('S', agent('s9', 'worker'));
 assert('agents', cli('agents', '--session', 'S')[1].map(a => a.agentId), ['s9']);
@@ -194,9 +215,9 @@ assert('carry', cli('carry', '--from', 'S', '--to', 'T'), [0, { moved: 1 }]);
 ah.recordAgent('V', agent('v1', 'worker'));
 fs.writeFileSync(path.join(sb, 'v.md'), doc('- v1'));
 const passedFirst = cli('ready', '--session', 'V', 'v.md')[0];
-ah.recordAgent('V', agent('v2', 'worker'));
 assert('a refused ready removes the earlier pointer',
-    [passedFirst, cli('ready', '--session', 'V', 'v.md')[0], cli('take', '--session', 'V')], [0, 1, [0, null]]);
+    [passedFirst, cli('ready', '--session', 'V', 'nope.md')[0], cli('take', '--session', 'V')], [0, 1, [0, null]]);
+assert('a failed carry exits 1', cli('carry', '--from', 'dir', '--to', 'T2'), [1, { error: 'could not carry the ledger' }]);
 ah.writePending('dir', '/h/old.md');
 const NO_LEDGER = { error: 'could not read the ledger' };
 assert('an unreadable ledger makes ready and agents refuse',

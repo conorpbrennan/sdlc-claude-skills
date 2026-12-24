@@ -106,7 +106,8 @@ function appendLine(sid, line) {
     }
 }
 
-// Records a dispatched agent.
+// Records a dispatched agent and removes the session's pending pointer: a
+// handoff written before the dispatch does not name it.
 //
 // Args:
 //   sid: session id.
@@ -114,6 +115,7 @@ function appendLine(sid, line) {
 //     Only agentId is required; prompt is cut to PROMPT_EXCERPT_CHARS.
 // Returns: true when written.
 function recordAgent(sid, entry) {
+    clearPending(sid);
     if (!entry || !isText(entry.agentId)) return false;
     const line = { [LINE_KEYS.AGENT]: entry.agentId };
     for (const key of AGENT_TEXT_FIELDS) line[key] = isText(entry[key]) ? entry[key] : '';
@@ -144,12 +146,16 @@ function recordStop(sid, agentId) {
     return true;
 }
 
+// Records a message to an agent and removes the session's pending pointer: the
+// agent is working again.
+//
 // Args:
 //   sid: session id.
 //   target: id or name of the agent a message was sent to.
 //   text: the message; cut to PROMPT_EXCERPT_CHARS, '' when not a string.
 // Returns: true when written.
 function recordMessage(sid, target, text) {
+    clearPending(sid);
     if (!isText(target)) return false;
     const excerpt = isText(text) ? text.slice(0, PROMPT_EXCERPT_CHARS) : '';
     return appendLine(sid, { [LINE_KEYS.MESSAGED]: target, text: excerpt });
@@ -239,17 +245,19 @@ function runningAgents(sid) {
 // Args:
 //   from: the old session id.
 //   to: the new session id.
-// Returns: the number of agents copied; 0 when from's ledger cannot be read.
+// Returns: the number of agents copied; 0 for a missing id or a carry to
+//   itself; null when from's ledger cannot be read or a line cannot be written.
 function carryAgents(from, to) {
     if (!isText(from) || !isText(to) || sessionFile(from, LEDGER_SUFFIX) === sessionFile(to, LEDGER_SUFFIX)) return 0;
-    if (!appendLine(from, { [LINE_KEYS.TO]: to })) return 0;
-    let moved = 0;
-    for (const { entry, messages } of replay(readLedger(from) || [])) {
-        if (!appendLine(to, entry)) continue;
-        for (const text of messages) appendLine(to, { [LINE_KEYS.MESSAGED]: entry.agentId, text });
-        moved++;
+    if (!appendLine(from, { [LINE_KEYS.TO]: to })) return null;
+    const lines = readLedger(from);
+    if (lines === null) return null;
+    const agents = replay(lines);
+    for (const { entry, messages } of agents) {
+        const copies = [entry, ...messages.map(text => ({ [LINE_KEYS.MESSAGED]: entry.agentId, text }))];
+        if (!copies.every(line => appendLine(to, line))) return null;
     }
-    return moved;
+    return agents.length;
 }
 
 // Leaves the pointer the next session takes. Atomic: temp file, then rename.
@@ -356,9 +364,10 @@ function overThreshold(threshold, context) {
 // Says whether a session should hand off now. Holds no per-session state.
 //
 // Args:
-//   opts: { tokens?, percent?, repoRoot }.
+//   opts: { tokens?, percent?, repoRoot }; null is read as {}.
 // Returns: { fire, mode, value, reason }, reason being one of REASONS.
-function check({ tokens, percent, repoRoot } = {}) {
+function check(opts) {
+    const { tokens, percent, repoRoot } = opts || {};
     const threshold = resolveContextThreshold({ repoRoot });
     const { mode, value } = threshold;
     const reply = (fire, reason) => ({ fire, mode, value, reason });
