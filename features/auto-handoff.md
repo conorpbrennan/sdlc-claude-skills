@@ -40,6 +40,21 @@
 
 ## History
 
+- 2026-12-24 `e0546d5` — auto-handoff S7c: log to ~/.claude/sdlc.log, shown by /sdlc:log
+  - .claude-plugin/plugin.json
+  - commands/log.md
+  - docs/plans/auto-handoff.md
+  - docs/plans/auto-handoff/tracker.md
+  - hooks/auto-handoff.test.ts
+  - hooks/auto-handoff.ts
+  - src/hooks/agent-ledger.js
+  - src/hooks/auto-handoff-cli.js
+  - src/hooks/lib/sdlc-log.js
+  - src/hooks/test-agent-ledger.js
+  - src/hooks/test-auto-handoff.js
+  - src/hooks/test-sdlc-log.js
+  - src/test-plugin-layout.js
+
 - 2026-12-24 `00e1c58` — auto-handoff S7: do not hand off after an interrupted or failed turn
   - .claude-plugin/plugin.json
   - hooks/auto-handoff.test.ts

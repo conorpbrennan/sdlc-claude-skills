@@ -12,8 +12,8 @@ prefix. The commands and skills are:
 
 `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:commit-prep`,
 `/sdlc:review-timing`, `/sdlc:verify`, `/sdlc:orchestrate`, `/sdlc:steps`,
-`/sdlc:handoff`, `/sdlc:model-spend`, `/sdlc:fit`, `/sdlc:followup-fixes`,
-`/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline`, `/sdlc:plan-spec`,
+`/sdlc:handoff`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`,
+`/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline`, `/sdlc:plan-spec`,
 `/sdlc:english-prose`, `/sdlc:code-review-pre-commit`,
 `/sdlc:code-review-implementer`, `/sdlc:branch-review` and `/sdlc:sonar-triage`.
 
@@ -34,10 +34,11 @@ Both reviewers have a `maxTurns` cap (75 and 60). The cap only stops runaways. A
 
 Your own config stays in `~/.claude/`: `tdd-mandate.json`,
 `review-policy.json`, `hygiene-repos.json`, `verify-repos.json` and
-`sdlc-review.json`. Each is optional. The plugin writes to `~/.claude/` in one
-place only. The session-start hook sets `promptCacheTtl`, `model` and
+`sdlc-review.json`. Each is optional. The plugin writes to `~/.claude/`. The
+session-start hook sets `promptCacheTtl`, `model` and
 `extraKnownMarketplaces` in `settings.json` (see
-[Model steering](#model-steering) and [Auto-update](#auto-update)). See
+[Model steering](#model-steering) and [Auto-update](#auto-update)).
+[Auto-handoff](#auto-handoff) also appends to `~/.claude/sdlc.log`. See
 [Configuration](#configuration) and the `.claude/*.json.example` templates.
 
 ### Install
@@ -189,10 +190,11 @@ exception is the opt-in `/sdlc:statusline install`, which writes the
 | `agents/sonar-reader.md` | `sdlc:sonar-reader` (Sonnet) | the read-only Sonar finding reader that `/sdlc:sonar-triage` dispatches |
 | `skills/sonar-triage/SKILL.md` | `/sdlc:sonar-triage [pr]` | fetches a PR's Sonar issues with `tools/sonar-triage.js` and groups them by rule. It dispatches one reader per batch of at most 15 findings and shows a verdict table. It asks before any write to Sonar or to `.claude/sonar-false-positives.json` |
 | `agents/verifier.md` | `sdlc:verifier` (Sonnet) | the read-only verification sub-agent |
-| `commands/*.md` | `/sdlc:commit-prep`, `/sdlc:review-timing`, `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:orchestrate`, `/sdlc:handoff`, `/sdlc:model-spend`, `/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline` | slash commands |
+| `commands/*.md` | `/sdlc:commit-prep`, `/sdlc:review-timing`, `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:orchestrate`, `/sdlc:handoff`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`, `/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline` | slash commands |
 | `commands/verify.md` | `/sdlc:verify` | dispatches the verifier, then runs the recorder |
 | `hooks/hooks.json` | registered while the plugin is enabled | wires `src/hooks/*.js` to events through `${CLAUDE_PLUGIN_ROOT}` |
 | `src/hooks/*.js`, `src/hooks/lib/*.js` (not `test-*`) | run in place from the cache | the gates and their shared helpers |
+| `hooks/auto-handoff.ts` | a hooks module named in `hooks/hooks.json` | hands off, clears and resumes past the context threshold (see [Auto-handoff](#auto-handoff)) |
 | `src/hooks/pre-pr-verify.js` | PreToolUse on `Bash` | the `gh pr create` gate, per repo |
 | `src/hooks/verify-preflight-cli.js` | run by `/sdlc:verify` first | `check` flags criteria that name a missing path or need a deploy or upload, and a dirty tree. `defer` moves criteria to `## Deferred` |
 | `src/hooks/record-verification.js` | run by `/sdlc:verify` | turns a verifier report into the `## Verification` section and the marker |
@@ -420,7 +422,9 @@ after a `TDD_GATE: FAIL`, before the rerun.
 | `/sdlc:feature-new <slug> "<requirement>" ["<criterion>" ...]` | Seeds or updates `features/<slug>.md`, including its 2–5 `## Acceptance` criteria. |
 | `/sdlc:orchestrate on\|off\|status` | Switches orchestrator mode. In this mode the main session dispatches sub-agents and does not edit source. See [Model steering](#model-steering). |
 | `/sdlc:steps [on\|off <area\|step> [repo]]` | Lists every workflow step with its state and where that state comes from. Can also switch one area or step on or off. See [Turning steps off](#turning-steps-off). |
-| `/sdlc:handoff [slug]` | Writes a fixed-form handoff file in `tmp/`. Prints the line that resumes it in a fresh session. |
+| `/sdlc:handoff [slug]` | Writes a fixed-form handoff file in `tmp/`. Prints the line that resumes it in a fresh session. `/sdlc:handoff auto <session id>` writes it without asking anything; [Auto-handoff](#auto-handoff) runs it. |
+| `/sdlc:context-threshold [value]` | Shows or sets `contextThreshold`, the context size at which [Auto-handoff](#auto-handoff) acts. |
+| `/sdlc:log [session id]` | Shows the last 50 lines of `~/.claude/sdlc.log`. |
 | `/sdlc:model-spend [--days N \| --since ISO] [--until ISO] [--split ISO] [--json]` | Weekly model spend from local transcripts. It reports the Opus and Sonnet share, orchestration, untiered Opus dispatches and review round 3. Section 8 gives main-session prompt cache cost by backend and TTL. Section 9 gives orchestration signals per 10 implementer dispatches, by session group. Section 10 gives the PARTIAL rate by dispatch size: prompt bytes, tool calls, files edited, test files named. |
 | `/sdlc:fit [--days N] [--json]` | Usage fit from local transcripts: context size, resets, model mix, cache backend, and what each lever would have saved on your own history. The figures are counterfactuals at list prices, not forecasts. |
 | `/sdlc:main-model [haiku\|sonnet\|opus\|off]` | Shows or sets the persistent main-session model (`mainModel` in `~/.claude/sdlc-review.json`). It is unset by default, so it is opt-in. `off` stores an explicit opt-out. |
@@ -448,6 +452,7 @@ in order, cheapest rejection first.
 | `session-start-instructions.js` | SessionStart | Adds the session instructions. Sets `promptCacheTtl` and `model` in settings.json (see [Model steering](#model-steering)) |
 | `agent-tier-gate.js` | PreToolUse (`Agent`) | An Opus dispatch needs a `TIER` reason. Built-in agents with no model go to Sonnet |
 | `read-trim.js` | PostToolUse (`Read`) | Trims whole-file Reads over 12,000 chars inside sub-agents |
+| `agent-ledger.js` | PostToolUse (`Agent`, `SendMessage`, `TaskStop`), SubagentStop | Records the session's background agents for [Auto-handoff](#auto-handoff). Feedback only: no output, never blocks |
 | `pre-commit-feature.js` | PreToolUse | Blocks source commits on trunk. On a branch, blocks them until the feature file has a real requirement |
 | `pre-commit-review.js` | PreToolUse | Blocks unless `.git/.claude-last-review` is fresh and both hashes match |
 | `pending-review-gate.js` | PreToolUse | Dormant. Nothing writes its marker today |
@@ -730,10 +735,103 @@ Main-session model. `mainModel` (`haiku`, `sonnet` or `opus`) in `~/.claude/sdlc
 
   Percentages are of total cost: main session plus sub-agents. The combined total applies the levers one after another, so overlapping savings are not counted twice. There is no sub-agent cache lever; see the cache note above. If you already use a lever, its saving is already in your history, so compare the default window with `--days 7`. All figures are what the levers would have saved on your own history at list prices. They are not forecasts. On a claude.ai subscription, read the shares, not the dollars. The tool only reads, and prints numbers and fixed labels only.
 
+## Auto-handoff
+
+When a session's context passes a threshold, the plugin writes a handoff, runs
+`/clear` and resumes from the file. Background agents keep running. It is a
+Claude Code hooks module (a "mod"), `hooks/auto-handoff.ts`.
+
+### What it does
+
+1. After each main turn the mod compares context use with `contextThreshold`.
+2. At or over it, the mod waits for a quiet moment. It waits while the last turn
+   was aborted or failed, the answer ends in a question mark, a dialog or
+   permission prompt is up, the prompt box holds text, or a turn is running.
+3. It runs `/sdlc:handoff auto <session id>`. The handoff has one In flight entry
+   per background agent.
+4. It checks the file. With no valid handoff it shows a notice and does not
+   clear. If a new turn starts after the handoff, it does not clear either.
+5. It runs `/clear`, moves the agent list to the new session and submits
+   `read <path>`. Reading the file turns orchestrator mode on.
+
+It fires at most once per session. The handoff can raise permission prompts (in
+manual permission mode it asked for one Bash command and the file write). The
+mod waits until you answer.
+
+Tested live once: handoff, clear and resume with one running background agent,
+on Haiku with a `75k` threshold. Not tested: the `20%` default at 200k on a 1M model, a
+second cycle in one session, and the logging in a live session.
+
+### Enable it
+
+Install or update the plugin, restart Claude Code and accept the workspace trust
+prompt. The mod does not load until the workspace is trusted. A plugin update
+also needs a restart. Tested for a fresh trust of an installed plugin. Not
+tested: a workspace you trusted before the update, or another machine or
+account.
+
+### The threshold
+
+`contextThreshold` in `sdlc-review.json` takes:
+
+- a percent of the model window, `1%` to `99%`;
+- a token count of at least 10000: `200000`, `200k` or `1.5m`;
+- `off`.
+
+The default is `20%`. A repo file wins over the user file. Show or set it with
+`/sdlc:context-threshold [value]`. The command writes the user file.
+
+The mod stays off for a session, with one notice, when its first context figure
+is at or over 75% of the threshold. In the live test, sessions started at about
+55k and resumed at about 57k. Other setups differ. So on a 200k-window model the
+default `20%` (40k) does nothing in that setup. Set a higher one, for example
+`/sdlc:context-threshold 100k`.
+
+**Auto-compact.** The plugin does not change auto-compact. With auto-compact on,
+the measured percent is still tokens over the model window, while compaction
+fires at the smaller compaction window. A threshold below the compaction point
+fires first, as with auto-compact off. A threshold at or above it should never
+fire (inferred, not tested): compaction shrinks the context first. Nothing blocks or warns about such a
+value. No real compaction was triggered in testing.
+
+### Running agents and a half-typed draft
+
+- **Agents.** Two background agents survived a `/clear`, and their reports
+  arrived in the new session. The new session could message one and stop the
+  other by id. That was two runs, each with two short Haiku agents: one for
+  survival and reports, one for message and stop. Not tested:
+  foreground agents, teammates, long runs or two clears in a row.
+- **Draft.** The mod does not act while the prompt box holds text. Text typed
+  into the box stays there through a clear and is not sent. Not tested: a draft
+  with a paste or an image, or an open slash-command menu.
+
+Known gaps:
+
+- An agent waiting on its own background work may report a stop early and drop
+  off the list (not tested).
+- Killed agents, and finished agents that were never messaged, are not carried
+  across a clear. A messaged agent that then reported a stop is carried, flagged
+  as may have finished.
+
+### The log
+
+`~/.claude/sdlc.log` (`SDLC_LOG_PATH` overrides) says why a handoff did or did
+not fire. It holds ids, fixed reasons, counts and error messages, never prompt
+or handoff text. `/sdlc:log [session id]` shows the last 50 lines. A clear
+starts a new session id, so one id shows one side of a clear. Lines can be
+slightly out of order.
+
+### Turn it off
+
+- `/sdlc:steps off auto-handoff` switches the whole step off. Add `repo` for one
+  repo.
+- `/sdlc:context-threshold off` stops it firing. It does not apply in a repo
+  whose own `.claude/sdlc-review.json` sets `contextThreshold`.
+
 ## Configuration
 
 ### `~/.claude/sdlc-review.json`
-Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`, `maxPassFiles`, `excludePaths`), `orchestrator.bashNudge`, path `rules`, `mainModel`, `fableAccess`, `sonar` (`url`, `projectKey`, `tokenEnv`; see [`sonar-triage`](#sonar-triage)), `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)) and `followupFixes` (see below). A repo file `<repo>/.claude/sdlc-review.json` layers over it. Three keys are read from the user file only: `mainModel`, `fableAccess` and `sonar.tokenEnv`. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
+Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`, `maxPassFiles`, `excludePaths`), `orchestrator.bashNudge`, path `rules`, `mainModel`, `fableAccess`, `sonar` (`url`, `projectKey`, `tokenEnv`; see [`sonar-triage`](#sonar-triage)), `contextThreshold` (see [Auto-handoff](#auto-handoff)), `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)) and `followupFixes` (see below). A repo file `<repo>/.claude/sdlc-review.json` layers over it. Three keys are read from the user file only: `mainModel`, `fableAccess` and `sonar.tokenEnv`. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
 
 `followupFixes` tunes `/sdlc:followup-fixes`. Set a key with
 `/sdlc:followup-fixes set <key> <value>`. In a repo, the repo file wins over the user file.
@@ -971,7 +1069,7 @@ Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. The excep
 
 | Area | Guard | Steps | Alias (still works) |
 |---|---|---|---|
-| `orchestration` | no | `orchestrator-mode`, `enforce-review-implementer`, `agent-tier-gate`, `agent-default-model`, `context-budget`, `read-trim` | `orchestrator-mode`: `/sdlc:orchestrate off` for the current session. It turns on again when the session reads a handoff or tracker file or runs `plan-spec run`. The block is the permanent switch. Set model choices for the review rounds and plan review in `sdlc-review.json` (see [Model steering](#model-steering)). |
+| `orchestration` | no | `orchestrator-mode`, `enforce-review-implementer`, `agent-tier-gate`, `agent-default-model`, `context-budget`, `read-trim`, `auto-handoff` | `auto-handoff` has no alias; see [Auto-handoff](#auto-handoff). `orchestrator-mode`: `/sdlc:orchestrate off` for the current session. It turns on again when the session reads a handoff or tracker file or runs `plan-spec run`. The block is the permanent switch. Set model choices for the review rounds and plan review in `sdlc-review.json` (see [Model steering](#model-steering)). |
 | `features` | no | `session-start-feature`, `pre-commit-feature`, `post-commit-feature` | Per repo: `touch .claude/feature-tracking.disabled`. One file switches off all three. |
 | `tdd` | yes | `tdd-mandate` | Per repo: `touch .claude/tdd-mandate.disabled`, or add the repo to `exempt_repos` in `~/.claude/tdd-mandate.json`. Per path: `exempt_paths` in the same file. See [The TDD mandate](#the-tdd-mandate). |
 | `review` | yes | `review-gate`, `pending-review-gate`, `plan-review` | None. `pending-review-gate.js` is dormant. |
