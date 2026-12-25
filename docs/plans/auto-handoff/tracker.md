@@ -1,7 +1,6 @@
 RUN: docs/plans/auto-handoff.md, revision 2. Branch: auto-handoff. Started: 24 Dec 2026.
 BUDGET: eight steps (T1). Nothing spent on steps.
-IN FLIGHT: live smoke run; then S7c (owner added 25 Dec: sdlc log, not plan-reviewed), then S8.
-S7 passed (a9b5404, fix 00e1c58), not yet run live at those commits.
+IN FLIGHT: nothing. All steps built.
 TREE: staged nothing; unstaged clean for steps. Worktrees open: none
 DISPOSITIONS:
 
@@ -110,4 +109,11 @@ STEP S5: PASS (64a72ec)
 STEP S6: PASS (efc4885)
   reviews: code-reviewer round 1 PASS; one should-fix (agents missing from the ledger) fixed in the same
            commit, that fix not re-reviewed.
+
+STEP S7c: PASS (e0546d5), code-reviewer round 1
+STEP S8: PASS (f415f66), round 1 FAIL (two wrong behaviour claims in README), round 2 code-reviewer-deep PASS
+
+AS BUILT: S1-S8 and S7c. S7b not built (the mod loads). Live smoke run 1: full loop worked at 75k on Haiku.
+Left: run /sdlc:verify (AC4 live), branch review before a PR, push. Not proven live: 20% at 200k on 1M,
+a second cycle in one session, the log.
 
