@@ -32,6 +32,7 @@ const FABLE_ACCESS_KEY = 'fableAccess';
 const FABLE_MODES = Object.freeze({ AUTO: 'auto', ON: 'on', OFF: 'off' });
 
 const CONTEXT_THRESHOLD_KEY = 'contextThreshold';
+const CONTEXT_AUTOMATION_KEY = 'contextAutomation';
 const THRESHOLD_MODES = Object.freeze({ PERCENT: 'percent', TOKENS: 'tokens', OFF: 'off' });
 const MIN_THRESHOLD_TOKENS = 10000;
 const DEFAULT_CONTEXT_THRESHOLD = '20%';
@@ -43,6 +44,7 @@ const MAX_THRESHOLD_PERCENT = 99;
 
 const DEFAULTS = {
     contextThreshold: DEFAULT_CONTEXT_THRESHOLD,
+    contextAutomation: true,
     fableAccess: FABLE_MODES.AUTO,
     round1: 'sonnet',
     round2: 'opus',
@@ -537,6 +539,32 @@ function setContextThreshold(text) {
     return updateConfigFile(target, data => { data[CONTEXT_THRESHOLD_KEY] = parsed.text; });
 }
 
+// Whether the automated handoff and /clear runs. The repo file wins over the
+// user file; a value that is not a boolean warns and falls through.
+//
+// Args:
+//   repoRoot: absolute path of the repo whose .claude/sdlc-review.json is read.
+// Returns:
+//   { enabled, source, warnings }: source is 'repo config', 'user config' or
+//   'default'.
+function resolveContextAutomation({ repoRoot } = {}) {
+    const layers = loadLayers(repoRoot);
+    const warnings = layerWarnings(layers);
+    const { value, source } = pickFromLayers(
+        layers, d => d[CONTEXT_AUTOMATION_KEY], v => typeof v === 'boolean', CONTEXT_AUTOMATION_KEY, DEFAULTS.contextAutomation, warnings);
+    return { enabled: value, source, warnings };
+}
+
+// Sets contextAutomation in the user file, keeping every other key.
+//
+// Args:
+//   enabled: a boolean.
+// Returns:
+//   { ok, path, error }: error is set only when ok is false.
+function setContextAutomation(enabled) {
+    return updateConfigFile(userConfigPath(), data => { data[CONTEXT_AUTOMATION_KEY] = enabled; });
+}
+
 const FOLLOWUP_FIXES_SECTION = 'followupFixes';
 const FOLLOWUP_FIXES_KEYS = ['windowDays', 'lookbackDays', 'minSharedFiles', 'fixPattern', 'hotFilePercent', 'fixExcludePattern'];
 const FOLLOWUP_FIXES_PATTERN_KEY = 'fixPattern';
@@ -663,4 +691,4 @@ function setFollowupFixes(key, rawValue) {
     return res.ok ? res : { ...res, kind: SET_KIND_FILE };
 }
 
-module.exports = { CONTEXT_THRESHOLD_KEY, THRESHOLD_MODES, MIN_THRESHOLD_TOKENS, parseContextThreshold, resolveContextThreshold, setContextThreshold, SET_KIND_VALUE, resolveSonar, resolveVerify, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };
+module.exports = { CONTEXT_AUTOMATION_KEY, resolveContextAutomation, setContextAutomation, CONTEXT_THRESHOLD_KEY, THRESHOLD_MODES, MIN_THRESHOLD_TOKENS, parseContextThreshold, resolveContextThreshold, setContextThreshold, SET_KIND_VALUE, resolveSonar, resolveVerify, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };

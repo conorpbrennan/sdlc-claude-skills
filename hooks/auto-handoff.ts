@@ -36,7 +36,7 @@ const EVENT = {
     ERROR: 'error',
 } as const;
 // The notice a stop showed, as logged.
-const STOPPED = { BASELINE: 'baseline', NO_HANDOFF: 'no_handoff', NEW_TURN: 'new_turn', FAILED: 'failed' } as const;
+const STOPPED = { BASELINE: 'baseline', NO_HANDOFF: 'no_handoff', NEW_TURN: 'new_turn', SWITCHED_OFF: 'switched_off', FAILED: 'failed' } as const;
 // The guard that holds an action back, as logged.
 const BLOCKED = {
     TURN_NOT_ANSWERED: 'turn_not_answered',
@@ -53,6 +53,7 @@ const NOTICE = {
     NO_HANDOFF: `Auto-handoff stopped: no valid handoff was written. ${BY_HAND}`,
     FAILED: `Auto-handoff failed. ${BY_HAND}`,
     NEW_TURN: (path: string) => `Auto-handoff did not clear: a new turn started after the handoff. To resume by hand, /clear, then: ${RESUME_PREFIX}${path}`,
+    SWITCHED_OFF: (path: string) => `Auto-handoff did not clear: it was switched off after the handoff. To resume by hand, /clear, then: ${RESUME_PREFIX}${path}`,
     NOT_CARRIED: (reason: string) => `Auto-handoff: the agent ledger was not carried to this session (${reason}).`,
     NOT_RESUMED: (path: string) => `Auto-handoff could not resume after /clear. Type: ${RESUME_PREFIX}${path}`,
 };
@@ -224,7 +225,8 @@ async function isQuiet($: EngineInterface, s: Session): Promise<boolean> {
     return !blocked;
 }
 
-// Sends the handoff command once.
+// Sends the handoff command once. Asks check again first: the owner may have
+// switched it off while the session was armed.
 //
 // Args:
 //   $: the engine.
@@ -233,7 +235,13 @@ async function isQuiet($: EngineInterface, s: Session): Promise<boolean> {
 // Returns:
 //   Nothing.
 async function fire($: EngineInterface, sid: string, s: Session): Promise<void> {
-    if (!await isQuiet($, s)) return;
+    if (!await isQuiet($, s) || s.context?.tokens === undefined) return;
+    if (!await fires($, sid, s.context, 1)) {
+        s.phase = PHASE.IDLE;
+        return;
+    }
+    // A turn may have started during the check.
+    if (s.turnRunning) return;
     s.fired = true;
     s.due = false;
     s.phase = PHASE.WRITING;
@@ -296,7 +304,10 @@ async function resume($: EngineInterface, from: string, path: string): Promise<v
 //   Nothing.
 async function clear($: EngineInterface, sid: string, s: Session): Promise<void> {
     if (s.turns !== s.handoffTurns) return stop($, s, STOPPED.NEW_TURN, NOTICE.NEW_TURN(s.path));
-    if (!await isQuiet($, s) || s.turns !== s.handoffTurns) return;
+    if (!await isQuiet($, s) || s.context?.tokens === undefined) return;
+    if (!await fires($, sid, s.context, 1)) return stop($, s, STOPPED.SWITCHED_OFF, NOTICE.SWITCHED_OFF(s.path));
+    // A turn may have started during the guards or the check.
+    if (s.turnRunning || s.turns !== s.handoffTurns) return;
     s.phase = PHASE.IDLE;
     await $.command.run({ command: CLEAR_COMMAND });
     log($, sid, EVENT.CLEARED);

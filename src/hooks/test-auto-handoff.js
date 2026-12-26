@@ -190,6 +190,7 @@ const CHECK_CASES = [
     ['tokens over', { contextThreshold: '60k' }, { tokens: 60000 }, true, 'tokens', 60000, 'over threshold'],
     ['tokens under', { contextThreshold: '60k' }, { tokens: 59999 }, false, 'tokens', 60000, 'under threshold'],
     ['off', { contextThreshold: 'off' }, { tokens: 9e9, percent: 99 }, false, 'off', null, 'threshold off'],
+    ['automation off', { contextAutomation: false }, { percent: 99 }, false, 'percent', 20, 'automation off'],
     ['step off', OFF_STEP, { percent: 99 }, false, 'percent', 20, 'step off'],
     ['percent missing', {}, { tokens: 9e9 }, false, 'percent', 20, 'figure missing'],
 ];

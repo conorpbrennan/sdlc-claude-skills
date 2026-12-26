@@ -27,6 +27,8 @@ const takeFails = { takeFails: true };
 const tick = { tick: true };
 const status = value => ({ status: value });
 const draft = text => ({ draft: text });
+// check stops firing, as with contextAutomation false, then starts again.
+const enabled = value => ({ enabled: value });
 const takes = path => ({ takes: path });
 const turn = [start, end()];
 const cross = [measure(20), ...turn, tick, measure(150), ...turn, tick];
@@ -61,6 +63,18 @@ const ROWS = [
         events: [draft('half typed'), ...cross, tick, tick], expected: nothing },
     { name: 'a blocked fire goes once the draft is gone',
         events: [draft('x'), ...cross, tick, draft(''), tick], expected: asked },
+    { name: 'switched off while armed never hands off',
+        events: [draft('x'), ...cross, enabled(false), draft(''), tick, tick], expected: nothing },
+    { name: 'switched back on, the next turn arms again',
+        events: [draft('x'), ...cross, enabled(false), draft(''), tick, enabled(true), ...turn, tick, tick], expected: asked },
+    { name: 'switched off while the handoff is written never clears',
+        events: [...cross, tick, start, enabled(false), end(HANDOFF_END), tick, tick, tick],
+        expected: { ...asked, takes: 1, notices: [HANDOFF_PATH] } },
+    { name: 'switched off while the clear is held never clears',
+        events: [...cross, tick, start, end(HANDOFF_END), draft('x'), tick, tick, enabled(false), draft(''), tick, tick],
+        expected: { ...asked, takes: 1, notices: [HANDOFF_PATH] } },
+    { name: 'a measure with no token figure keeps the session armed',
+        events: [draft('x'), ...cross, measure(undefined), draft(''), tick, tick], expected: nothing },
     { name: 'a baseline at 80% of the threshold never arms, one notice',
         events: [measure(80), ...turn, tick, measure(150), ...turn, tick, tick, ...turn, tick],
         expected: { ...nothing, notices: ['threshold'] } },
@@ -109,7 +123,11 @@ const ROWS = [
 //   The reply the CLI would print.
 function cliReply(argv, world) {
     const [, , command] = argv;
-    if (command === 'check') return { fire: Number(argv[argv.indexOf('--tokens') + 1]) >= THRESHOLD };
+    if (command === 'check') {
+        const tokens = Number(argv[argv.indexOf('--tokens') + 1]);
+        if (Number.isNaN(tokens)) throw new Error('usage');
+        return { fire: world.enabled && tokens >= THRESHOLD };
+    }
     if (command === 'log') {
         if (world.logError) throw new Error('log failed');
         world.logs.push(argv.slice(argv.indexOf('--event') + 1).join(' '));
@@ -128,7 +146,7 @@ function cliReply(argv, world) {
 // Returns:
 //   The world: what the mocks answer with and what they recorded.
 function mockWorld(on) {
-    const world = { sid: SID, status: 'idle', draft: '', takePath: HANDOFF_PATH, takes: 0, carryError: '', logError: false, takeError: false, logs: [], commands: [], submits: [], notices: [] };
+    const world = { sid: SID, enabled: true, status: 'idle', draft: '', takePath: HANDOFF_PATH, takes: 0, carryError: '', logError: false, takeError: false, logs: [], commands: [], submits: [], notices: [] };
     on('session.start', ($, e) => ({ cwd: e.cwd }));
     on('session.measure', () => ({ changed: [] }));
     on('session.end', ($, e) => ({ sessionId: e.sessionId }));
@@ -180,6 +198,7 @@ async function play($, world, clock, event) {
     if ('status' in event) world.status = event.status;
     if ('draft' in event) world.draft = event.draft;
     if ('takes' in event) world.takePath = event.takes;
+    if ('enabled' in event) world.enabled = event.enabled;
 }
 
 for (const { name, events, expected } of ROWS) {
