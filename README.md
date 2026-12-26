@@ -13,7 +13,7 @@ prefix. The commands and skills are:
 `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:commit-prep`,
 `/sdlc:review-timing`, `/sdlc:verify`, `/sdlc:orchestrate`, `/sdlc:steps`,
 `/sdlc:handoff`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`,
-`/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline`, `/sdlc:plan-spec`,
+`/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline`, `/sdlc:version`, `/sdlc:plan-spec`,
 `/sdlc:english-prose`, `/sdlc:code-review-pre-commit`,
 `/sdlc:code-review-implementer`, `/sdlc:branch-review` and `/sdlc:sonar-triage`.
 
@@ -190,7 +190,7 @@ exception is the opt-in `/sdlc:statusline install`, which writes the
 | `agents/sonar-reader.md` | `sdlc:sonar-reader` (Sonnet) | the read-only Sonar finding reader that `/sdlc:sonar-triage` dispatches |
 | `skills/sonar-triage/SKILL.md` | `/sdlc:sonar-triage [pr]` | fetches a PR's Sonar issues with `tools/sonar-triage.js` and groups them by rule. It dispatches one reader per batch of at most 15 findings and shows a verdict table. It asks before any write to Sonar or to `.claude/sonar-false-positives.json` |
 | `agents/verifier.md` | `sdlc:verifier` (Sonnet) | the read-only verification sub-agent |
-| `commands/*.md` | `/sdlc:commit-prep`, `/sdlc:review-timing`, `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:orchestrate`, `/sdlc:handoff`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`, `/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline` | slash commands |
+| `commands/*.md` | `/sdlc:commit-prep`, `/sdlc:review-timing`, `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:orchestrate`, `/sdlc:handoff`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`, `/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline`, `/sdlc:version` | slash commands |
 | `commands/verify.md` | `/sdlc:verify` | dispatches the verifier, then runs the recorder |
 | `hooks/hooks.json` | registered while the plugin is enabled | wires `src/hooks/*.js` to events through `${CLAUDE_PLUGIN_ROOT}` |
 | `src/hooks/*.js`, `src/hooks/lib/*.js` (not `test-*`) | run in place from the cache | the gates and their shared helpers |
@@ -425,6 +425,7 @@ after a `TDD_GATE: FAIL`, before the rerun.
 | `/sdlc:handoff [slug]` | Writes a fixed-form handoff file in `tmp/`. Prints the line that resumes it in a fresh session. `/sdlc:handoff auto <session id>` writes it without asking anything; [Auto-handoff](#auto-handoff) runs it. |
 | `/sdlc:context-threshold [value]` | Shows or sets `contextThreshold`, the context size at which [Auto-handoff](#auto-handoff) acts. |
 | `/sdlc:log [session id]` | Shows the last 50 lines of `~/.claude/sdlc.log`. |
+| `/sdlc:version` | Shows the running, installed and marketplace-clone plugin versions. |
 | `/sdlc:model-spend [--days N \| --since ISO] [--until ISO] [--split ISO] [--json]` | Weekly model spend from local transcripts. It reports the Opus and Sonnet share, orchestration, untiered Opus dispatches and review round 3. Section 8 gives main-session prompt cache cost by backend and TTL. Section 9 gives orchestration signals per 10 implementer dispatches, by session group. Section 10 gives the PARTIAL rate by dispatch size: prompt bytes, tool calls, files edited, test files named. |
 | `/sdlc:fit [--days N] [--json]` | Usage fit from local transcripts: context size, resets, model mix, cache backend, and what each lever would have saved on your own history. The figures are counterfactuals at list prices, not forecasts. |
 | `/sdlc:main-model [haiku\|sonnet\|opus\|off]` | Shows or sets the persistent main-session model (`mainModel` in `~/.claude/sdlc-review.json`). It is unset by default, so it is opt-in. `off` stores an explicit opt-out. |
