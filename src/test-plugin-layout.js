@@ -12,6 +12,8 @@ const ROOT = path.join(__dirname, '..');
 const PLUGIN_JSON = path.join(ROOT, '.claude-plugin', 'plugin.json');
 const MARKETPLACE_JSON = path.join(ROOT, '.claude-plugin', 'marketplace.json');
 const PLUGIN_HOOKS = path.join(ROOT, 'hooks', 'hooks.json');
+// The one hooks module (mod), relative to hooks/.
+const HOOK_MODULE = './auto-handoff.ts';
 const LEGACY_HOOKS = path.join(ROOT, 'legacy', 'hooks-config.json');
 
 const PLUGIN_PREFIX = 'node "${CLAUDE_PLUGIN_ROOT}/src/hooks/';
@@ -58,6 +60,10 @@ const EXPECTED_WIRING = {
         { matcher: 'Read|Bash|Skill|Agent', hooks: [['command', 'orchestrator-mode.js', 5]] },
         { matcher: 'Edit|Write|MultiEdit', hooks: [['command', 'post-edit-complexity.js', 10]] },
         { matcher: 'Read', hooks: [['command', 'read-trim.js', 10]] },
+        { matcher: 'Agent|SendMessage|TaskStop', hooks: [['command', 'agent-ledger.js', 5]] },
+    ],
+    SubagentStop: [
+        { matcher: null, hooks: [['command', 'agent-ledger.js', 5]] },
     ],
     Stop: [
         { matcher: null, hooks: [['command', 'rule-stop-hook.js', 5]] },
@@ -153,6 +159,8 @@ for (const blocks of Object.values(hooksByEvent || {})) {
     }
 }
 assert('hooks.json declares at least one command', commandCount > 0, true);
+assert('hooks.json names the auto-handoff mod', pluginHooks && pluginHooks.modules, [HOOK_MODULE]);
+assert(`module exists: hooks/${HOOK_MODULE}`, fs.existsSync(path.join(ROOT, 'hooks', HOOK_MODULE)), true);
 
 console.log('\nThe wiring matches its frozen copy:');
 if (hooksByEvent) {
@@ -287,7 +295,7 @@ const AGENTS_DIR = path.join(ROOT, 'agents');
 
 console.log('\nsrc/hooks/ holds only wired hooks:');
 // Helpers that are not hooks: CLIs the commands call, and a shared logger.
-const NOT_HOOKS = ['branch-review-cli.js', 'record-verification.js', 'review-config-cli.js', 'steps-cli.js', 'timing-log.js', 'verify-preflight-cli.js'];
+const NOT_HOOKS = ['auto-handoff-cli.js', 'branch-review-cli.js', 'record-verification.js', 'review-config-cli.js', 'steps-cli.js', 'timing-log.js', 'verify-preflight-cli.js'];
 const wiredScripts = Object.values(hooksByEvent || {}).flat().flatMap(b => b.hooks.map(h => (PLUGIN_COMMAND.exec(h.command) || [])[1]));
 const hookFiles = listDir(path.join(ROOT, 'src', 'hooks'))
     .filter(e => e.isFile() && e.name.endsWith('.js') && !e.name.startsWith('test-') && !NOT_HOOKS.includes(e.name))
@@ -317,6 +325,16 @@ assert('agents/ holds the implementer, the two review agents, the sonar reader a
 for (const file of agentFiles) {
     const name = frontmatterName(path.join(AGENTS_DIR, file));
     assert(`agents/${file} has a name`, typeof name === 'string' && name.length > 0, true);
+}
+
+console.log('\n/sdlc:log reads the log through the CLI:');
+{
+    let command = '';
+    try {
+        command = fs.readFileSync(path.join(ROOT, 'commands', 'log.md'), 'utf8');
+    } catch (e) { /* command stays empty; the assertion below reports it */ }
+    assert('commands/log.md has a description and runs the CLI\'s show',
+        [/^description: \S/m.test(command), command.includes('src/hooks/auto-handoff-cli.js show')], [true, true]);
 }
 
 console.log('\nNothing left at the old paths:');

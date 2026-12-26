@@ -154,6 +154,27 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Agent|SendMessage|TaskStop",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/agent-ledger.js\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/agent-ledger.js\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [
@@ -167,5 +188,6 @@
         ]
       }
     ]
-  }
+  },
+  "modules": ["./auto-handoff.ts"]
 }

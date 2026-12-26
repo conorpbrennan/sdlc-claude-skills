@@ -6,6 +6,8 @@
 //   node review-config-cli.js branch-review [--repo <path>]
 //   node review-config-cli.js main-model show [--repo <path>] | set <haiku|sonnet|opus> | off
 //   node review-config-cli.js max-rounds show | set <n> [--repo <path>]
+//   node review-config-cli.js context-threshold show | set <value> [--repo <path>]
+//       value: a percent (20%), a token count (200000, 200k, 1.5m) or off
 //   node review-config-cli.js followup-fixes show [--repo <path>] | set <key> <value>
 //       key: windowDays, lookbackDays, minSharedFiles (integers >= 1), hotFilePercent (1 to 100),
 //       fixPattern (a regex) or fixExcludePattern (a regex; "" excludes nothing)
@@ -18,11 +20,13 @@
 const path = require('path');
 const { gitRead, locateRepo, splitNul } = require('./lib/git-read.js');
 const { stepState } = require('./lib/steps.js');
-const { resolveReview, resolvePlanReview, resolveBranchReview, resolveMainModel, setMainModel, resolveMaxRounds, setMaxRounds, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, SET_KIND_VALUE, repoConfigPath, MAIN_MODEL_OFF } = require('./lib/review-config.js');
+const { resolveReview, resolvePlanReview, resolveBranchReview, resolveMainModel, setMainModel, resolveMaxRounds, setMaxRounds, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, SET_KIND_VALUE, repoConfigPath, MAIN_MODEL_OFF, resolveContextThreshold, setContextThreshold, parseContextThreshold, CONTEXT_THRESHOLD_KEY } = require('./lib/review-config.js');
 
 const SHOW = 'show';
 const SET = 'set';
 const REPO_SOURCE = 'repo config';
+const CONTEXT_THRESHOLD_CMD = 'context-threshold';
+const CONTEXT_THRESHOLD_USAGE = 'usage: review-config-cli.js context-threshold show | set <value>, value a percent 1% to 99%, a token count of at least 10000 (200000, 200k, 1.5m) or off';
 
 // A flag with no value (last on the line, or followed by another flag) is a
 // usage error, reported through `error`.
@@ -91,6 +95,40 @@ function maxRoundsCmd(argv, repoRoot) {
     return 0;
 }
 
+// context-threshold show | set <value> against the user sdlc-review.json. Exit
+// 2 for a usage error or an invalid value, 1 when the file cannot be safely
+// written. A repo file that sets contextThreshold wins over the user file, so
+// set warns when one does.
+//
+// Args:
+//   argv: the CLI args, argv[0] being the subcommand.
+//   repoRoot: absolute path of the repo whose config is read.
+// Returns:
+//   The process exit code.
+function contextThresholdCmd(argv, repoRoot) {
+    const [, action, value] = argv;
+    if (action === SHOW) {
+        console.log(JSON.stringify(resolveContextThreshold({ repoRoot })));
+        return 0;
+    }
+    const parsed = parseContextThreshold(value);
+    if (action !== SET || !parsed) {
+        console.error(CONTEXT_THRESHOLD_USAGE);
+        return 2;
+    }
+    const res = setContextThreshold(value);
+    if (!res.ok) {
+        console.error(`${res.path}: ${res.error}`);
+        return 1;
+    }
+    const now = resolveContextThreshold({ repoRoot });
+    const warnings = now.source === REPO_SOURCE
+        ? [`${repoConfigPath(repoRoot)} sets ${CONTEXT_THRESHOLD_KEY} ${now.text}, which wins in this repo`]
+        : [];
+    console.log(JSON.stringify({ [CONTEXT_THRESHOLD_KEY]: parsed.text, path: res.path, warnings }));
+    return 0;
+}
+
 // followup-fixes show | set <key> <value> against the user sdlc-review.json.
 // Exit 2 for a usage error, an unknown key or an invalid value, 1 when the file
 // cannot be safely written. A repo file that sets the same key wins over the
@@ -144,6 +182,7 @@ function main(argv) {
     if (cmd === 'main-model') return mainModelCmd(argv, repoRoot);
     if (cmd === 'max-rounds') return maxRoundsCmd(argv, repoRoot);
     if (cmd === 'followup-fixes') return followupFixesCmd(argv, repoRoot);
+    if (cmd === CONTEXT_THRESHOLD_CMD) return contextThresholdCmd(argv, repoRoot);
     if (cmd === 'plan-review') {
         const res = resolvePlanReview({ repoRoot });
         const step = stepState('plan-review', { repoRoot });
@@ -179,7 +218,7 @@ function main(argv) {
         console.log(JSON.stringify(res));
         return 0;
     }
-    console.error('usage: review-config-cli.js review --round <n> [--model <m>] [--repo <path>] | plan-review [--repo <path>] | branch-review [--repo <path>] | main-model show | set <m> | off | max-rounds show | set <n> | followup-fixes show | set <key> <value>');
+    console.error('usage: review-config-cli.js review --round <n> [--model <m>] [--repo <path>] | plan-review [--repo <path>] | branch-review [--repo <path>] | main-model show | set <m> | off | max-rounds show | set <n> | followup-fixes show | set <key> <value> | context-threshold show | set <value>');
     return 2;
 }
 

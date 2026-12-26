@@ -40,7 +40,7 @@ const TREATED_ON = '; treated as on';
 const ALIAS_WINS = 'block says on; the alias wins';
 
 const AREAS = Object.freeze({
-    'orchestration': Object.freeze({ guard: false, steps: Object.freeze(['orchestrator-mode', 'enforce-review-implementer', 'agent-tier-gate', 'agent-default-model', 'context-budget', 'read-trim']) }),
+    'orchestration': Object.freeze({ guard: false, steps: Object.freeze(['orchestrator-mode', 'enforce-review-implementer', 'agent-tier-gate', 'agent-default-model', 'context-budget', 'read-trim', 'auto-handoff']) }),
     'features': Object.freeze({ guard: false, steps: Object.freeze(['session-start-feature', 'pre-commit-feature', 'post-commit-feature']) }),
     'tdd': Object.freeze({ guard: true, steps: Object.freeze(['tdd-mandate']) }),
     'review': Object.freeze({ guard: true, steps: Object.freeze(['review-gate', 'pending-review-gate', 'plan-review']) }),

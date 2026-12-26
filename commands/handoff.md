@@ -14,6 +14,51 @@ re-deriving state from the git log, the tracker and the code.
 `[<slug>]`. The slug defaults to the current branch name. Slashes in a
 branch name become hyphens.
 
+`auto <session id>` writes the handoff without asking anything. Follow Auto
+mode below.
+
+`<plugin>` is `${CLAUDE_PLUGIN_ROOT}`.
+
+## Auto mode
+
+Start no new agents until /clear. Leave running agents running.
+
+Ask the owner nothing. Follow Instructions and Rules, with these changes.
+
+- The slug is the branch. The filename adds `-<first 8 of id>` before `.md`,
+  where id is the session id.
+- Step 2 also runs
+  `node <plugin>/src/hooks/auto-handoff-cli.js agents --session <id>`. It
+  prints the ledger of running agents as a JSON list.
+- In flight has one entry per ledger agent. The next session knows nothing
+  about these agents, so each entry stands on its own and gives:
+  - its id (`agentId`), and name if it has one;
+  - its type (`subagentType`);
+  - what it was asked, from the ledger `description` and `prompt`, with no
+    client data;
+  - why it was asked;
+  - the messages sent to it (`messages`), with no client data;
+  - its latest report, or `no report yet`;
+  - `may have finished`, when the ledger flags `mayHaveFinished`;
+  - where the report lands: the path its brief names, else `outputFile`;
+  - what to do with its result;
+  - that it can be messaged (SendMessage) or stopped (TaskStop) by id.
+- The ledger can miss an agent. Also give an In flight entry to any agent you
+  dispatched that has not reported and is not in the list.
+- A report received but not yet acted on goes in Next action or Decisions.
+- `outputFile` can be a full transcript. Say in the entry that the next
+  session must not read it whole.
+- Next action carries any question the session had not yet asked the owner.
+- When trimming for size, never drop an agent's entry or its id.
+- After the size check (step 5), run
+  `node <plugin>/src/hooks/auto-handoff-cli.js ready --session <id> "<path>"`,
+  with `<path>` absolute.
+  On exit 1, fix the gaps it names (`missing` or `error`) and run it once
+  more. Always run it, also when `agents` failed.
+- Do not dispatch or message an agent after `ready`: that cancels it.
+- Step 6 still applies. On exit 0, end with `AUTO-HANDOFF READY <path>` as
+  the last line. Else end without that line.
+
 ## Instructions
 
 1. Find the repo root (`git rev-parse --show-toplevel`) and settle the slug.
