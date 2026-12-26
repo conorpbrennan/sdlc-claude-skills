@@ -75,6 +75,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | Auto-handoff: the mod, the agent ledger, `/sdlc:context-threshold`, `/sdlc:handoff auto`, `/sdlc:log` (`contextThreshold` key) | `hooks/auto-handoff.ts`, `src/hooks/agent-ledger.js`, `src/hooks/auto-handoff-cli.js`, `src/hooks/lib/auto-handoff.js`, `src/hooks/lib/sdlc-log.js`, `src/hooks/lib/review-config.js`, `commands/context-threshold.md`, `commands/log.md` |
 | `/sdlc:model-spend` and its tool | `commands/model-spend.md`, `tools/model-spend.js`, `tools/lib/prices.js`, `tools/lib/orch-signals.js` |
 | `/sdlc:fit` and its tool | `commands/fit.md`, `tools/usage-fit.js` |
+| `/sdlc:version` and its tool | `commands/version.md`, `tools/version-report.js` |
 | `/sdlc:sonar-triage` skill, its reader agent and tool (`sonar` key) | `skills/sonar-triage/SKILL.md`, `agents/sonar-reader.md`, `tools/sonar-triage.js`, `tools/lib/sonar.js`, `src/hooks/lib/review-config.js` |
 | `/sdlc:followup-fixes` and its tool (`followupFixes` key) | `commands/followup-fixes.md`, `tools/followup-fixes.js`, `tools/lib/followup-fixes.js`, `src/hooks/lib/review-config.js` |
 | Verifier fixture script (sanctioned way to build dated scratch repos) | `tools/make-history-fixture.js`, `agents/verifier.md`, `commands/verify.md` |
