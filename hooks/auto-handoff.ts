@@ -35,6 +35,9 @@ const EVENT = {
     STOPPED: 'stopped',
     ERROR: 'error',
 } as const;
+// A session.info this build lacks: the TypeError reported on 2.1.318, or the
+// engine's own wording, which the test harness produces.
+const MISSING_METHOD = /is not a function|no implementation for session\.info/;
 // The notice a stop showed, as logged.
 const STOPPED = { BASELINE: 'baseline', NO_HANDOFF: 'no_handoff', NEW_TURN: 'new_turn', SWITCHED_OFF: 'switched_off', FAILED: 'failed' } as const;
 // The guard that holds an action back, as logged.
@@ -194,6 +197,20 @@ async function evaluate($: EngineInterface, sid: string, s: Session): Promise<vo
     log($, sid, EVENT.ARMED, undefined, s.context);
 }
 
+// Args:
+//   $: the engine.
+// Returns:
+//   Whether the session says it is waiting on the owner. False on a Claude Code
+//   build with no session.info (2.1.318): the other guards still apply.
+async function statusWaiting($: EngineInterface): Promise<boolean> {
+    try {
+        return (await $.session.info()).state?.status === WAITING;
+    } catch (err) {
+        if (MISSING_METHOD.test(String(err))) return false;
+        throw err;
+    }
+}
+
 // The guards every action needs. The turn check comes last, after the awaits.
 //
 // Args:
@@ -205,8 +222,7 @@ async function blocker($: EngineInterface, s: Session): Promise<string> {
     // An aborted or failed turn means the owner or the API cut in: wait.
     if (s.reason !== ANSWERED) return BLOCKED.TURN_NOT_ANSWERED;
     if (s.answer.trim().endsWith(QUESTION_MARK)) return BLOCKED.QUESTION;
-    const info = await $.session.info();
-    if (info.state?.status === WAITING) return BLOCKED.STATUS_WAITING;
+    if (await statusWaiting($)) return BLOCKED.STATUS_WAITING;
     const box = await $.prompt.read();
     if (box.text !== '') return BLOCKED.DRAFT;
     return s.turnRunning ? BLOCKED.TURN_RUNNING : '';

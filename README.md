@@ -756,7 +756,9 @@ Claude Code hooks module (a "mod"), `hooks/auto-handoff.ts`.
 1. After each main turn the mod compares context use with `contextThreshold`.
 2. At or over it, the mod waits for a quiet moment. It waits while the last turn
    was aborted or failed, the answer ends in a question mark, a dialog or
-   permission prompt is up, the prompt box holds text, or a turn is running.
+   permission prompt is up, the prompt box holds text, or a turn is running. A
+   Claude Code build without `session.info` (2.1.318) cannot report a dialog or
+   permission prompt; the other checks still apply.
 3. It runs `/sdlc:handoff auto <session id>`. The handoff has one In flight entry
    per background agent.
 4. It checks the file. With no valid handoff it shows a notice and does not

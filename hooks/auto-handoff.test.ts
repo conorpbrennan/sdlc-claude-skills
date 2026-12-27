@@ -27,6 +27,9 @@ const takeFails = { takeFails: true };
 const tick = { tick: true };
 const status = value => ({ status: value });
 const draft = text => ({ draft: text });
+// session.info fails, as on a Claude Code build that lacks it.
+const noInfo = { noInfo: true };
+const infoFails = { infoFails: true };
 // check stops firing, as with contextAutomation false, then starts again.
 const enabled = value => ({ enabled: value });
 const takes = path => ({ takes: path });
@@ -75,6 +78,12 @@ const ROWS = [
         expected: { ...asked, takes: 1, notices: [HANDOFF_PATH] } },
     { name: 'a measure with no token figure keeps the session armed',
         events: [draft('x'), ...cross, measure(undefined), draft(''), tick, tick], expected: nothing },
+    { name: 'a build with no session.info still hands off',
+        events: [noInfo, ...cross, ...written], expected: done },
+    { name: 'a build with no session.info is still held by a draft',
+        events: [noInfo, draft('x'), ...cross, tick, tick], expected: nothing },
+    { name: 'any other session.info error stops the attempt, one notice',
+        events: [infoFails, ...cross, tick, tick], expected: { ...nothing, notices: ['failed'] } },
     { name: 'a baseline at 80% of the threshold never arms, one notice',
         events: [measure(80), ...turn, tick, measure(150), ...turn, tick, tick, ...turn, tick],
         expected: { ...nothing, notices: ['threshold'] } },
@@ -153,7 +162,12 @@ function mockWorld(on) {
     on('turn.start', ($, e) => ({ turnId: e.turnId }));
     on('turn.complete', ($, e) => ({ text: e.answer }));
     on('session.id', () => ({ value: world.sid }));
-    on('session.info', () => ({ value: { transcriptPath: '', state: { status: world.status } } }));
+    on('session.info', () => {
+        if (world.noInfo) throw new TypeError('$.session.info is not a function');
+        // A reply with no body: reading it throws an error of another kind.
+        if (world.infoFails) return { value: null };
+        return { value: { transcriptPath: '', state: { status: world.status } } };
+    });
     on('prompt.read', () => ({ value: { text: world.draft, cursor: 0 } }));
     on('prompt.submit', ($, e) => {
         world.submits.push(e.text);
@@ -198,6 +212,8 @@ async function play($, world, clock, event) {
     if ('status' in event) world.status = event.status;
     if ('draft' in event) world.draft = event.draft;
     if ('takes' in event) world.takePath = event.takes;
+    if ('noInfo' in event) world.noInfo = true;
+    if ('infoFails' in event) world.infoFails = true;
     if ('enabled' in event) world.enabled = event.enabled;
 }
 
