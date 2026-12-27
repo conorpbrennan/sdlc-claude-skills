@@ -90,8 +90,9 @@ dispatch step one. A T0 plan (§0) runs no agent review: it gets
   step that survives it is shorter or the same.
 - **A later round runs only when the fold-in changed a seam table row or an
   ASSUMES LANDED line.** The test is a diff of the seam table (§20.4) and of
-  those lines between revision 1 and the fold-in: no changed row or line, no
-  further round. Its **single input** is those rows and lines, not the whole
+  those lines between the revision the last round reviewed and its fold-in:
+  no changed row or line, no further round. Its **single input** is those rows
+  and lines, not the whole
   document (§21.4's prompt).
 - One **fresh** independent reviewer per round, given the document and
   **exactly one input** to hold it against (§21.4's prompt). Do not tell it

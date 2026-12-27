@@ -31,4 +31,18 @@
 
 ## History
 
-<!-- populated on commit -->
+- 2026-12-27 `f4988c7` — Raise the default review round cap to 3, from one constant
+  - .claude-plugin/plugin.json
+  - .claude/sdlc-review.json.example
+  - CLAUDE.md
+  - README.md
+  - commands/max-rounds.md
+  - instructions/claude-md-snippet.md
+  - skills/branch-review-run/SKILL.md
+  - skills/code-review-pre-commit/SKILL.md
+  - skills/plan-spec/SKILL.md
+  - skills/plan-spec/reference.md
+  - src/hooks/lib/review-config.js
+  - src/hooks/test-pre-commit-review.js
+  - src/hooks/test-review-config.js
+  - src/test-branch-review-skill.js
