@@ -12,7 +12,7 @@ prefix. The commands and skills are:
 
 `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:commit-prep`,
 `/sdlc:review-timing`, `/sdlc:verify`, `/sdlc:orchestrate`, `/sdlc:steps`,
-`/sdlc:handoff`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`,
+`/sdlc:handoff`, `/sdlc:context_automation`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`,
 `/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline`, `/sdlc:version`, `/sdlc:plan-spec`,
 `/sdlc:english-prose`, `/sdlc:code-review-pre-commit`,
 `/sdlc:code-review-implementer`, `/sdlc:branch-review` and `/sdlc:sonar-triage`.
@@ -91,7 +91,8 @@ first session after install, it sets `"autoUpdate": true` on the
 copy. After the first message of each session, Claude Code checks for a new
 version, up to 10 minutes later. It updates the files on disk and asks for
 `/reload-plugins`. It detects a new version by the `version` in
-`.claude-plugin/plugin.json`, which every commit raises.
+`.claude-plugin/plugin.json`, which every commit raises, except one that only
+changes `features/*.md`.
 
 The hook acts only when Claude Code's own record
 (`~/.claude/plugins/known_marketplaces.json`) shows the marketplace was added
@@ -115,7 +116,8 @@ two settings did it.
 
 When updates are on, one runs after the first message of a session, after a
 random delay of up to ten minutes. It copies a plugin only when `version`
-in `.claude-plugin/plugin.json` changed, so every commit to this repo bumps it.
+in `.claude-plugin/plugin.json` changed, so every commit that ships plugin
+content bumps it.
 Hooks and MCP servers keep the old path until `/reload-plugins`. Monitors need a
 restart. Source: the Claude Code docs, `plugins/loading.md` and `env-vars.md`.
 
@@ -132,7 +134,8 @@ installed plugin, run:
 claude --plugin-dir ~/dev/sdlc-claude-skills
 ```
 
-Check the manifests before pushing with `claude plugin validate .`.
+Check the manifests before pushing with `claude plugin validate .`. Before each
+commit that ships plugin content, run `node tools/plugin-version.js bump`.
 
 ---
 
@@ -176,10 +179,11 @@ the feature record and writes its marker. The commit and the PR stay yours.
 
 `/plugin install` copies the repository into Claude Code's plugin cache
 (`~/.claude/plugins/cache/`), and everything runs from there. Nothing is copied
-into `~/.claude/skills`, `hooks` or `tools`. Neither `settings.json` nor
-`CLAUDE.md` is edited, so disabling the plugin turns all of it off. The one
-exception is the opt-in `/sdlc:statusline install`, which writes the
-`statusLine` key (see [Status line](#status-line)).
+into `~/.claude/skills`, `hooks` or `tools`. `CLAUDE.md` is never edited.
+`settings.json` is edited by the session-start hook (`promptCacheTtl`, `model`,
+`extraKnownMarketplaces`) and by the opt-in `/sdlc:statusline install`
+(`statusLine`, see [Status line](#status-line)). Disabling the plugin does not
+undo those keys.
 
 | Source | At run time | Purpose |
 |---|---|---|
@@ -190,7 +194,7 @@ exception is the opt-in `/sdlc:statusline install`, which writes the
 | `agents/sonar-reader.md` | `sdlc:sonar-reader` (Sonnet) | the read-only Sonar finding reader that `/sdlc:sonar-triage` dispatches |
 | `skills/sonar-triage/SKILL.md` | `/sdlc:sonar-triage [pr]` | fetches a PR's Sonar issues with `tools/sonar-triage.js` and groups them by rule. It dispatches one reader per batch of at most 15 findings and shows a verdict table. It asks before any write to Sonar or to `.claude/sonar-false-positives.json` |
 | `agents/verifier.md` | `sdlc:verifier` (Sonnet) | the read-only verification sub-agent |
-| `commands/*.md` | `/sdlc:commit-prep`, `/sdlc:review-timing`, `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:orchestrate`, `/sdlc:handoff`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`, `/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline`, `/sdlc:version` | slash commands |
+| `commands/*.md` | `/sdlc:commit-prep`, `/sdlc:review-timing`, `/sdlc:feature`, `/sdlc:feature-new`, `/sdlc:orchestrate`, `/sdlc:handoff`, `/sdlc:context_automation`, `/sdlc:context-threshold`, `/sdlc:log`, `/sdlc:model-spend`, `/sdlc:fit`, `/sdlc:followup-fixes`, `/sdlc:main-model`, `/sdlc:max-rounds`, `/sdlc:statusline`, `/sdlc:version`, `/sdlc:steps`, `/sdlc:branch-review` | slash commands |
 | `commands/verify.md` | `/sdlc:verify` | dispatches the verifier, then runs the recorder |
 | `hooks/hooks.json` | registered while the plugin is enabled | wires `src/hooks/*.js` to events through `${CLAUDE_PLUGIN_ROOT}` |
 | `src/hooks/*.js`, `src/hooks/lib/*.js` (not `test-*`) | run in place from the cache | the gates and their shared helpers |
@@ -199,12 +203,14 @@ exception is the opt-in `/sdlc:statusline install`, which writes the
 | `src/hooks/verify-preflight-cli.js` | run by `/sdlc:verify` first | `check` flags criteria that name a missing path or need a deploy or upload, and a dirty tree. `defer` moves criteria to `## Deferred` |
 | `src/hooks/record-verification.js` | run by `/sdlc:verify` | turns a verifier report into the `## Verification` section and the marker |
 | `instructions/*-snippet.md` | injected each session by `session-start-instructions.js` | the instructions Claude follows on a block, including the TDD mandate. The same hook warns when a legacy install is still wired. It turns on auto-update for this plugin's marketplace (see Auto-update below). It sets `"promptCacheTtl": "1h"` in the user settings file when a per-token backend would use the 5-minute prompt cache (opt out with `~/.claude/sdlc-cache-ttl.disabled`). It copies `mainModel` from `~/.claude/sdlc-review.json` into settings `model`. Both settings apply from the next session |
-| `src/statusline.js`, `src/lib/day-cost.js`, `src/statusline-install.js` | the installer copies the first two to the plugin data directory | the opt-in status line and its installer (see [Status line](#status-line)) |
+| `src/statusline.js`, `src/lib/day-cost.js`, `src/lib/pending-model.js`, `src/statusline-install.js` | the installer copies all but itself to the plugin data directory | the opt-in status line and its installer (see [Status line](#status-line)) |
 | `tools/*.py` | run in place, found by `/sdlc:review-timing` | timing analyser |
+| `tools/*.js`, `tools/lib/` | run in place | `model-spend`, `usage-fit`, `followup-fixes`, `version-report`, `sonar-triage`, `ruff-staged-lines`, `make-history-fixture`, `measure-tests` (test counts), `plugin-version` (repo version bump) |
 | `.claude/*.json.example` | templates only | thresholds, repo opt-ins, TDD exemptions |
 | `legacy/hooks-config.json` | read only by `uninstall.sh` | the pre-plugin wiring it strips from `settings.json` |
 
-Your config lives in `~/.claude/*.json`, and the plugin only reads it. Copy a
+Your config lives in `~/.claude/*.json`. The plugin writes it only when you run
+a command that sets a value. Copy a
 `.json.example` there to tune per-repo thresholds, opt-ins or exemptions. Every
 file is optional. `tdd-mandate.json` starts empty. The mandate is on by
 default, and that file only lists the exceptions.
@@ -251,7 +257,7 @@ DBA or infra messages, incident write-ups, summaries, emails, Teams or chat
 replies. Do not use it for internal working notes, code, or commit messages.
 
 ### `code-review-pre-commit`
-`[files|staged] [--fresh] [--deep]`
+`[files|staged] [--fresh] [--deep] [--model <haiku|sonnet|opus>]`
 
 Runs the review that a `PRE_COMMIT_REVIEW` hook block asks for. One
 `code-reviewer` sub-agent reviews the staged diff and ends with the `TDD_GATE`
@@ -346,7 +352,8 @@ passes run in parallel.
 `[pr number]`
 
 Sorts a PR's unresolved Sonar issues into verdicts. It writes to Sonar only when
-you say yes. The tool is `tools/sonar-triage.js`. It has three subcommands:
+you say yes. The tool is `tools/sonar-triage.js`. It has five subcommands. `set-token` and `clear-token` are covered below. The
+other three:
 
 - `fetch --pr <n>`: prints the PR's unresolved issues grouped by rule, with the
   code around each one.
@@ -423,6 +430,7 @@ after a `TDD_GATE: FAIL`, before the rerun.
 | `/sdlc:orchestrate on\|off\|status` | Switches orchestrator mode. In this mode the main session dispatches sub-agents and does not edit source. See [Model steering](#model-steering). |
 | `/sdlc:steps [on\|off <area\|step> [repo]]` | Lists every workflow step with its state and where that state comes from. Can also switch one area or step on or off. See [Turning steps off](#turning-steps-off). |
 | `/sdlc:handoff [slug]` | Writes a fixed-form handoff file in `tmp/`. Prints the line that resumes it in a fresh session. `/sdlc:handoff auto <session id>` writes it without asking anything; [Auto-handoff](#auto-handoff) runs it. |
+| `/sdlc:context_automation [true\|false]` | Shows or sets `contextAutomation`: whether [Auto-handoff](#auto-handoff) runs. Default `true`. |
 | `/sdlc:context-threshold [value]` | Shows or sets `contextThreshold`, the context size at which [Auto-handoff](#auto-handoff) acts. |
 | `/sdlc:log [session id]` | Shows the last 50 lines of `~/.claude/sdlc.log`. |
 | `/sdlc:version` | Shows the running, installed and marketplace-clone plugin versions. |
@@ -440,8 +448,8 @@ after a `TDD_GATE: FAIL`, before the rerun.
 
 ## The hooks
 
-`hooks/hooks.json` wires each hook to an event. The `PreToolUse` chain runs
-in order, cheapest rejection first.
+`hooks/hooks.json` wires each hook to an event. Claude Code runs the
+matching `PreToolUse` hooks in parallel.
 
 | Hook | Event | Gate |
 |---|---|---|
@@ -532,8 +540,8 @@ advice no one could act on.
 `EXCLUDE_PATTERNS` is never reviewed, whatever the extension. The full list is
 `.claude/`, `.vscode/`, `.idea/`, `node_modules/`, `__pycache__/`, `vendor/`,
 `third_party/`, `.venv/` and `venv/`. Exclusions win over the extension, and that is
-load-bearing. Installing this project copies its own hooks into `.claude/`, and
-gating those would make every install a reviewable change. `dist/` and `build/` are
+load-bearing. The pre-plugin installer copied hooks into `.claude/`, and
+gating those would have made every install a reviewable change. `dist/` and `build/` are
 left out on purpose. They were in the list briefly and un-gated
 `build/scripts/release.sh`. Plenty of projects keep hand-written source in
 both. An exclusion list is the one place where a wrong entry quietly
@@ -614,7 +622,8 @@ counted as implementation, and every commit here would have been blocked as
 Exempt automatically: `.md`, `.json`, `.toml`, `.yaml`, `.yml`, `.lock`, dotfiles,
 extensionless files. There is no exempt-directory list. `tmp/` and `.planning/`
 had one and lost it, so code committed there needs a test like any other. A
-docs-only commit is never gated. Everything else is implementation, shell included.
+docs-only commit is never gated. Any path that is not in `SOURCE_EXTENSIONS` is exempt. The rest is
+implementation or test, shell included.
 
 To exempt a repository, run `touch .claude/tdd-mandate.disabled`, or add its path to
 `exempt_repos` in `~/.claude/tdd-mandate.json`. To exempt a path rather than a whole
@@ -710,7 +719,7 @@ Main-session model. `mainModel` (`haiku`, `sonnet` or `opus`) in `~/.claude/sdlc
 - **Keys.** `round1` (default sonnet) and `round2` (default opus) are the models for the first review and for reruns. Round 1 always runs `code-reviewer`. Later rounds run `code-reviewer-deep`. Only the model is configurable. `maxRounds` (default 2) is enforced by the gate, which refuses a marker for a higher round. Show or set it in the user file with `/sdlc:max-rounds [n]` (CLI: `review-config-cli.js max-rounds show | set <n>`). `set` warns when the repo file sets its own `maxRounds`, which wins there. `planReview.source` (opus), `planReview.consistency` (sonnet) and `planReview.cap` (2) steer the `plan-spec` review rounds. `orchestrator.bashNudge` (8) is the nudge threshold below. `sonar.url`, `sonar.projectKey` and `sonar.tokenEnv` (default `SONAR_TOKEN`) steer `/sdlc:sonar-triage`. An empty url and project key fall back to `sonar.host.url` and `sonar.projectKey` in `<repo>/sonar-project.properties`. The token is read from the named environment variable (with the default name, `SONAR_API_KEY` is tried next), else from the one line `NAME=value` of `<repo>/.env` (optional `export `, optional quotes), else from the token stored by `set-token` in `~/.claude/sonar-token`. No other key is read. A `.env` that git tracks is refused with exit 2. Example for a repo that keeps the token in a git-ignored `.env`: `"sonar": { "url": "https://sonarqube.us", "projectKey": "<key>", "tokenEnv": "SONAR_API_KEY" }`, with the `tokenEnv` part in the user file. `node tools/sonar-triage.js mark <issue> --as falsepositive|accept [--comment "<text>"] --yes` posts `api/issues/add_comment` first, with a comment, and then `api/issues/do_transition`. Re-running a `mark --comment` that already fully worked posts the comment again and then exits 1, because Sonar rejects a second transition. So after an exit 1 on a re-run, check the issue in Sonar first. Without `--yes` it prints what it would send, exits 2 and sends nothing. Auth is a bearer token (SonarQube or SonarCloud recent enough for it). `sonar.tokenEnv` is read from the user file only (a repo value is ignored with a warning). A cloned repo must not choose which secret is sent to its URL. The gate message names the reviewer and model it expects.
 - **Globs.** `**/*.md` does not match a root-level file such as `README.md`. List `*.md` too, as the example does.
 - **A bad file never blocks**. Invalid JSON or an invalid value is ignored with a one-line warning, and the next layer applies.
-- **`agent-tier-gate.js`** (PreToolUse on `Agent`). An Opus or Fable dispatch needs a `TIER: opus: <category>` line, or it is denied. The category is plan writing, plan source review, fail triage, or user asked (the last raises a confirm prompt). Plan writing is for new plans only. These runs go on Sonnet: folding findings into an existing plan, revising it, or adding to it. The gate checks the description and the first sentence of the prompt for edit wording. Any other reason is denied, and the dispatch goes on Sonnet. A `general-purpose`, `Explore` or `Plan` dispatch with no model (or `inherit`) is rewritten to Sonnet. The same three types get a short context-budget block appended to the prompt (`lib/context-budget.js`, once, in the same `updatedInput`). `sdlc:*` agents, `fork` and custom agents are untouched. A Fable dispatch also passes the Fable access check (next bullet).
+- **`agent-tier-gate.js`** (PreToolUse on `Agent`). An Opus or Fable dispatch needs a `TIER: opus: <category>` line, or it is denied. The category is plan writing, plan source review, fail triage, or user asked (the last raises a confirm prompt). Plan writing is for new plans only. These runs go on Sonnet: folding findings into an existing plan, revising it, or adding to it. The gate checks the description and the first sentence of the prompt for edit wording. Any other reason is denied, and the dispatch goes on Sonnet. A `general-purpose`, `Explore`, `Plan`, `implementer` or `sdlc:implementer` dispatch with no model (or `inherit`) is rewritten to Sonnet. The same types get a short context-budget block appended to the prompt (`lib/context-budget.js`, once, in the same `updatedInput`). Other `sdlc:*` agents, `fork` and custom agents are untouched. A Fable dispatch also passes the Fable access check (next bullet).
 
 - **Fable access** (`lib/fable-access.js`, called by `agent-tier-gate.js`). Checked: an `Agent` dispatch with an explicit Fable model, any `subagent_type`, while the `agent-tier-gate` step is on. Signal: the newest decisive record in the last 1 MB of the session transcript. A Fable reply or `inference_geo` of `"global"` means reachable. A failed Agent task-notification that quotes the 403, or `inference_geo` of `""`, means unreachable. Anything else is unknown. Evidence: `"global"` as reachable on the direct backend is CONFIRMED by two probe runs. `""` as the gateway is INFERRED, because no probe run went through the gateway. It is not proof (`docs/plans/fable-access-check/probe-findings.md`). Modes: `fableAccess` in `~/.claude/sdlc-review.json`, user file only: `auto` (default), `on` (skip the check), `off` (deny every Fable dispatch). A repo-file value is ignored with a warning. Cache: one verdict per session in `os.tmpdir()` under `sdlc-fable-access` (override with `SDLC_FABLE_ACCESS_DIR`), kept 10 minutes. `unknown` is never cached. Fails closed: an undecided or erroring check denies. The first Fable dispatch of a session can read unknown and is denied until an assistant record exists. Set `fableAccess` to `"on"` to skip the check. Fallback: the deny reason says to re-dispatch with `model: "opus"` and a `TIER: opus: <category>` line if the prompt has none. Not covered:
   - The main session's own model.
@@ -824,6 +833,9 @@ slightly out of order.
 
 ### Turn it off
 
+- `/sdlc:context_automation false` stops the handoff and `/clear`. `true`, the
+  default, turns them back on. A repo whose own `.claude/sdlc-review.json` sets
+  `contextAutomation` keeps its own value.
 - `/sdlc:steps off auto-handoff` switches the whole step off. Add `repo` for one
   repo.
 - `/sdlc:context-threshold off` stops it firing. It does not apply in a repo
@@ -832,7 +844,7 @@ slightly out of order.
 ## Configuration
 
 ### `~/.claude/sdlc-review.json`
-Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`, `maxPassFiles`, `excludePaths`), `orchestrator.bashNudge`, path `rules`, `mainModel`, `fableAccess`, `sonar` (`url`, `projectKey`, `tokenEnv`; see [`sonar-triage`](#sonar-triage)), `contextThreshold` (see [Auto-handoff](#auto-handoff)), `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)) and `followupFixes` (see below). A repo file `<repo>/.claude/sdlc-review.json` layers over it. Three keys are read from the user file only: `mainModel`, `fableAccess` and `sonar.tokenEnv`. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
+Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`, `maxPassFiles`, `excludePaths`), `orchestrator.bashNudge`, `verify.ignorePaths`, path `rules`, `mainModel`, `fableAccess`, `sonar` (`url`, `projectKey`, `tokenEnv`; see [`sonar-triage`](#sonar-triage)), `contextThreshold` and `contextAutomation` (see [Auto-handoff](#auto-handoff)), `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)) and `followupFixes` (see below). A repo file `<repo>/.claude/sdlc-review.json` layers over it. Three keys are read from the user file only: `mainModel`, `fableAccess` and `sonar.tokenEnv`. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
 
 `followupFixes` tunes `/sdlc:followup-fixes`. Set a key with
 `/sdlc:followup-fixes set <key> <value>`. In a repo, the repo file wins over the user file.
@@ -1004,6 +1016,9 @@ The status line shows context used, model, cost and branch:
 ctx 27% used (54k/200k) | Sonnet | $1.20 day $3.50 | branch
 ```
 
+When `mainModel` differs from the running model, the model segment adds
+`→ <model> next session`.
+
 The context segment is green below 20 percent used, amber from 20 to 29,
 and red from 30.
 
@@ -1099,7 +1114,10 @@ The reporting commands (`/sdlc:model-spend`, `/sdlc:fit`,
 bash tools/run-tests.sh [-j N]
 ```
 
-`tools/run-tests.sh` runs every suite in parallel (`-j` defaults to `nproc`).
+`tools/run-tests.sh` runs the `src/` and `tools/` suites in parallel (`-j`
+defaults to `nproc`), then `pytest skills/plan-spec` if pytest is installed. It
+does not run the mod test `hooks/auto-handoff.test.ts`; run that with
+`claude plugin test .`.
 It points `TIMING_LOG_PATH` at a scratch file, so no suite writes fixture rows to
 `~/.claude/code-review-timing.jsonl`. It prints one `rc=N file` line per file and
 exits non-zero if any file did. To run one suite, use its own command, for
@@ -1188,7 +1206,8 @@ commit is blocked as `no_tests`.
 
 Both gates append JSONL to `~/.claude/code-review-timing.jsonl`. The events are:
 `hook.start`/`hook.end` with per-gate durations, `regen.coverage` and
-`diff_cover` phase timings, per-check `hygiene.check` events, and
+`diff_cover` phase timings, per-check `hygiene.check` events,
+`review.completed`, recorded by the review skills, and
 `review.completed_inferred` durations derived from the lock→retry delta. That delta
 makes sub-agent review cost show up, even though hooks cannot observe the
 sub-agent. The log rotates at 10k lines. Read it with `/sdlc:review-timing`.

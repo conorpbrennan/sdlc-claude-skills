@@ -72,7 +72,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | Orchestrator mode hook and `/sdlc:orchestrate` | `src/hooks/orchestrator-mode.js`, `commands/orchestrate.md` |
 | `/sdlc:steps` and the steps resolver (`steps` block of `sdlc-review.json`) | `commands/steps.md`, `src/hooks/steps-cli.js`, `src/hooks/lib/steps.js` |
 | `/sdlc:handoff` | `commands/handoff.md` |
-| Auto-handoff: the mod, the agent ledger, `/sdlc:context-threshold`, `/sdlc:handoff auto`, `/sdlc:log` (`contextThreshold` key) | `hooks/auto-handoff.ts`, `src/hooks/agent-ledger.js`, `src/hooks/auto-handoff-cli.js`, `src/hooks/lib/auto-handoff.js`, `src/hooks/lib/sdlc-log.js`, `src/hooks/lib/review-config.js`, `commands/context-threshold.md`, `commands/log.md` |
+| Auto-handoff: the mod, the agent ledger, `/sdlc:context_automation`, `/sdlc:context-threshold`, `/sdlc:handoff auto`, `/sdlc:log` (`contextThreshold`, `contextAutomation` keys) | `hooks/auto-handoff.ts`, `src/hooks/agent-ledger.js`, `src/hooks/auto-handoff-cli.js`, `src/hooks/lib/auto-handoff.js`, `src/hooks/lib/sdlc-log.js`, `src/hooks/lib/review-config.js`, `commands/context_automation.md`, `commands/context-threshold.md`, `commands/log.md` |
 | `/sdlc:model-spend` and its tool | `commands/model-spend.md`, `tools/model-spend.js`, `tools/lib/prices.js`, `tools/lib/orch-signals.js` |
 | `/sdlc:fit` and its tool | `commands/fit.md`, `tools/usage-fit.js` |
 | `/sdlc:version` and its tool | `commands/version.md`, `tools/version-report.js` |

@@ -8,6 +8,7 @@
 //   node review-config-cli.js max-rounds show | set <n> [--repo <path>]
 //   node review-config-cli.js context-threshold show | set <value> [--repo <path>]
 //       value: a percent (20%), a token count (200000, 200k, 1.5m) or off
+//   node review-config-cli.js context-automation show | set <true|false> [--repo <path>]
 //   node review-config-cli.js followup-fixes show [--repo <path>] | set <key> <value>
 //       key: windowDays, lookbackDays, minSharedFiles (integers >= 1), hotFilePercent (1 to 100),
 //       fixPattern (a regex) or fixExcludePattern (a regex; "" excludes nothing)
@@ -20,12 +21,15 @@
 const path = require('path');
 const { gitRead, locateRepo, splitNul } = require('./lib/git-read.js');
 const { stepState } = require('./lib/steps.js');
-const { resolveReview, resolvePlanReview, resolveBranchReview, resolveMainModel, setMainModel, resolveMaxRounds, setMaxRounds, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, SET_KIND_VALUE, repoConfigPath, MAIN_MODEL_OFF, resolveContextThreshold, setContextThreshold, parseContextThreshold, CONTEXT_THRESHOLD_KEY } = require('./lib/review-config.js');
+const { resolveReview, resolvePlanReview, resolveBranchReview, resolveMainModel, setMainModel, resolveMaxRounds, setMaxRounds, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, SET_KIND_VALUE, repoConfigPath, MAIN_MODEL_OFF, resolveContextThreshold, setContextThreshold, parseContextThreshold, CONTEXT_THRESHOLD_KEY, resolveContextAutomation, setContextAutomation, CONTEXT_AUTOMATION_KEY } = require('./lib/review-config.js');
 
 const SHOW = 'show';
 const SET = 'set';
 const REPO_SOURCE = 'repo config';
 const CONTEXT_THRESHOLD_CMD = 'context-threshold';
+const CONTEXT_AUTOMATION_CMD = 'context-automation';
+const CONTEXT_AUTOMATION_USAGE = 'usage: review-config-cli.js context-automation show | set <true|false>';
+const BOOLEANS = Object.freeze({ true: true, false: false });
 const CONTEXT_THRESHOLD_USAGE = 'usage: review-config-cli.js context-threshold show | set <value>, value a percent 1% to 99%, a token count of at least 10000 (200000, 200k, 1.5m) or off';
 
 // A flag with no value (last on the line, or followed by another flag) is a
@@ -129,6 +133,38 @@ function contextThresholdCmd(argv, repoRoot) {
     return 0;
 }
 
+// context-automation show | set <true|false> against the user sdlc-review.json.
+// Exit codes and the repo-file warning are as for context-threshold.
+//
+// Args:
+//   argv: the CLI args, argv[0] being the subcommand.
+//   repoRoot: absolute path of the repo whose config is read.
+// Returns:
+//   The process exit code.
+function contextAutomationCmd(argv, repoRoot) {
+    const [, action, value] = argv;
+    if (action === SHOW) {
+        console.log(JSON.stringify(resolveContextAutomation({ repoRoot })));
+        return 0;
+    }
+    const enabled = BOOLEANS[String(value).toLowerCase()];
+    if (action !== SET || typeof enabled !== 'boolean') {
+        console.error(CONTEXT_AUTOMATION_USAGE);
+        return 2;
+    }
+    const res = setContextAutomation(enabled);
+    if (!res.ok) {
+        console.error(`${res.path}: ${res.error}`);
+        return 1;
+    }
+    const now = resolveContextAutomation({ repoRoot });
+    const warnings = now.source === REPO_SOURCE
+        ? [`${repoConfigPath(repoRoot)} sets ${CONTEXT_AUTOMATION_KEY} ${now.enabled}, which wins in this repo`]
+        : [];
+    console.log(JSON.stringify({ [CONTEXT_AUTOMATION_KEY]: enabled, path: res.path, warnings }));
+    return 0;
+}
+
 // followup-fixes show | set <key> <value> against the user sdlc-review.json.
 // Exit 2 for a usage error, an unknown key or an invalid value, 1 when the file
 // cannot be safely written. A repo file that sets the same key wins over the
@@ -183,6 +219,7 @@ function main(argv) {
     if (cmd === 'max-rounds') return maxRoundsCmd(argv, repoRoot);
     if (cmd === 'followup-fixes') return followupFixesCmd(argv, repoRoot);
     if (cmd === CONTEXT_THRESHOLD_CMD) return contextThresholdCmd(argv, repoRoot);
+    if (cmd === CONTEXT_AUTOMATION_CMD) return contextAutomationCmd(argv, repoRoot);
     if (cmd === 'plan-review') {
         const res = resolvePlanReview({ repoRoot });
         const step = stepState('plan-review', { repoRoot });
@@ -218,7 +255,7 @@ function main(argv) {
         console.log(JSON.stringify(res));
         return 0;
     }
-    console.error('usage: review-config-cli.js review --round <n> [--model <m>] [--repo <path>] | plan-review [--repo <path>] | branch-review [--repo <path>] | main-model show | set <m> | off | max-rounds show | set <n> | followup-fixes show | set <key> <value> | context-threshold show | set <value>');
+    console.error('usage: review-config-cli.js review --round <n> [--model <m>] [--repo <path>] | plan-review [--repo <path>] | branch-review [--repo <path>] | main-model show | set <m> | off | max-rounds show | set <n> | followup-fixes show | set <key> <value> | context-threshold show | set <value> | context-automation show | set <true|false>');
     return 2;
 }
 

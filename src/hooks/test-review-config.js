@@ -681,6 +681,41 @@ console.log('\ncontextThreshold:');
     clearUserCfg();
 }
 
+{
+    const ca = newRepo('context-automation');
+    const look = () => {
+        const x = cfg.resolveContextAutomation({ repoRoot: ca });
+        return [x.enabled, x.source, x.warnings.length];
+    };
+    const readUser = () => JSON.parse(fs.readFileSync(userFile, 'utf-8'));
+    clearUserCfg();
+    assert('contextAutomation default', look(), [true, 'default', 0]);
+    writeUserCfg({ contextAutomation: false });
+    assert('contextAutomation user', look(), [false, 'user config', 0]);
+    writeRepoCfg(ca, { contextAutomation: true });
+    assert('contextAutomation repo wins', look(), [true, 'repo config', 0]);
+    writeRepoCfg(ca, { contextAutomation: 'no' });
+    assert('contextAutomation invalid repo falls through', look(), [false, 'user config', 1]);
+    fs.rmSync(path.join(ca, '.claude', 'sdlc-review.json'));
+
+    const cli = path.join(__dirname, 'review-config-cli.js');
+    const run = (...args) => spawnSync('node', [cli, 'context-automation', ...args, '--repo', ca], { cwd: sb, encoding: 'utf-8', env: process.env });
+    writeUserCfg({ maxRounds: 3 });
+    let res = run('set', 'false');
+    assert('context-automation set false keeps other keys', [res.status, JSON.parse(res.stdout || '{}'), readUser()],
+        [0, { contextAutomation: false, path: userFile, warnings: [] }, { maxRounds: 3, contextAutomation: false }]);
+    res = run('show');
+    assert('context-automation show', [res.status, JSON.parse(res.stdout || '{}').enabled], [0, false]);
+    res = run('set', 'TRUE');
+    assert('context-automation set TRUE', [res.status, readUser().contextAutomation], [0, true]);
+    res = run('set', 'off');
+    assert('context-automation set bad value exits 2, file unchanged', [res.status, readUser().contextAutomation], [2, true]);
+    writeRepoCfg(ca, { contextAutomation: false });
+    res = run('set', 'true');
+    assert('context-automation set warns when a repo file wins', [res.status, JSON.parse(res.stdout || '{}').warnings?.length], [0, 1]);
+    clearUserCfg();
+}
+
 fs.rmSync(sb, { recursive: true, force: true });
 
 const hookSrc = fs.readFileSync(path.join(__dirname, 'session-start-instructions.js'), 'utf8');

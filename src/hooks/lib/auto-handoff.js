@@ -7,7 +7,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { resolveContextThreshold } = require('./review-config.js');
+const { resolveContextThreshold, resolveContextAutomation } = require('./review-config.js');
 const { stepState } = require('./steps.js');
 
 const STATE_DIR_ENV = 'SDLC_AUTO_HANDOFF_DIR';
@@ -41,6 +41,7 @@ const MODES = Object.freeze({ PERCENT: 'percent', TOKENS: 'tokens', OFF: 'off' }
 const CONTEXT_FIGURE = Object.freeze({ [MODES.PERCENT]: 'percent', [MODES.TOKENS]: 'tokens' });
 const REASONS = Object.freeze({
     STEP_OFF: 'step off',
+    AUTOMATION_OFF: 'automation off',
     THRESHOLD_OFF: 'threshold off',
     FIGURE_MISSING: 'figure missing',
     OVER: 'over threshold',
@@ -372,6 +373,7 @@ function check(opts) {
     const { mode, value } = threshold;
     const reply = (fire, reason) => ({ fire, mode, value, reason });
     if (!stepState(STEP_ID, { cwd: repoRoot, repoRoot }).on) return reply(false, REASONS.STEP_OFF);
+    if (!resolveContextAutomation({ repoRoot }).enabled) return reply(false, REASONS.AUTOMATION_OFF);
     if (mode === MODES.OFF) return reply(false, REASONS.THRESHOLD_OFF);
     const context = { tokens, percent };
     if (!Number.isFinite(context[CONTEXT_FIGURE[mode]])) return reply(false, REASONS.FIGURE_MISSING);

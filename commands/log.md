@@ -35,6 +35,6 @@ these events:
 | `waiting` | what blocks it: `turn_not_answered`, `question`, `status_waiting`, `draft` or `turn_running` |
 | `handoff_started`, `ready`, `take` | the handoff was asked for, checked and picked up |
 | `cleared`, `carried`, `resumed` | `/clear`, the agent ledger moved, the resume prompt sent |
-| `stopped` | the attempt ended: `baseline`, `no_handoff`, `new_turn` or `failed` |
+| `stopped` | the attempt ended: `baseline`, `no_handoff`, `new_turn`, `switched_off` or `failed` |
 | `error` | an error message the mod caught |
 | `ledger` | a background agent's `dispatch`, `stop`, `message` or `kill` |
