@@ -57,7 +57,7 @@ let r = resolve(bare);
 assert('round 1 model is sonnet', r.model, 'sonnet');
 assert('round 1 agent is code-reviewer', r.agent, 'code-reviewer');
 assert('source is default', r.source, 'default');
-assert('maxRounds 2', r.maxRounds, 2);
+assert('maxRounds 3', r.maxRounds, 3);
 assert('no warnings', r.warnings, []);
 assert('not over cap', r.overCap, undefined);
 r = resolve(bare, { round: 2 });
@@ -66,11 +66,11 @@ assert('round 2 agent is code-reviewer-deep', r.agent, 'code-reviewer-deep');
 assert('result carries the round', r.round, 2);
 
 console.log('\nUser file:');
-writeUserCfg({ round1: 'haiku', round2: 'sonnet', maxRounds: 3 });
+writeUserCfg({ round1: 'haiku', round2: 'sonnet', maxRounds: 5 });
 r = resolve(bare);
 assert('user round1', r.model, 'haiku');
 assert('user source', r.source, 'user config');
-assert('user maxRounds', r.maxRounds, 3);
+assert('user maxRounds', r.maxRounds, 5);
 assert('user round2', resolve(bare, { round: 2 }).model, 'sonnet');
 
 console.log('\nRepo file beats user file:');
@@ -183,24 +183,25 @@ assert('maxRounds reported', r.maxRounds, 1);
 assert('round at the cap is not over', resolve(repoI, { round: 1 }).overCap, undefined);
 writeRepoCfg(repoI, { maxRounds: 0 });
 r = resolve(repoI);
-assert('maxRounds < 1 falls back to 2', r.maxRounds, 2);
+assert('maxRounds < 1 falls back to 3', r.maxRounds, 3);
 assert('and warns', r.warnings.length, 1);
 writeRepoCfg(repoI, { maxRounds: 1.5 });
-assert('non-integer maxRounds falls back', resolve(repoI).maxRounds, 2);
-r = resolve(bare, { round: 3 });
-assert('default cap of 2 flags round 3', r.overCap, true);
-assert('round 3 uses the deep agent', r.agent, 'code-reviewer-deep');
+assert('non-integer maxRounds falls back', resolve(repoI).maxRounds, 3);
+assert('round 3 is within the default cap', resolve(bare, { round: 3 }).overCap, undefined);
+r = resolve(bare, { round: 4 });
+assert('default cap of 3 flags round 4', r.overCap, true);
+assert('round 4 uses the deep agent', r.agent, 'code-reviewer-deep');
 
 console.log('\nPlan review and orchestrator:');
 let p = cfg.resolvePlanReview({ repoRoot: bare });
-assert('plan review defaults', p, { source: 'opus', consistency: 'sonnet', cap: 2, warnings: [] });
+assert('plan review defaults', p, { source: 'opus', consistency: 'sonnet', cap: 3, warnings: [] });
 let o = cfg.resolveOrchestrator({ repoRoot: bare });
 assert('orchestrator defaults', o, { bashNudge: 8, warnings: [] });
 const repoK = newRepo('repoK');
 writeRepoCfg(repoK, { planReview: { cap: 4 } });
 assert('repo override raises the plan cap', cfg.resolvePlanReview({ repoRoot: repoK }).cap, 4);
 writeRepoCfg(repoK, { planReview: { cap: 0 } });
-assert('invalid cap with no user config falls back to 2', cfg.resolvePlanReview({ repoRoot: repoK }).cap, 2);
+assert('invalid cap with no user config falls back to 3', cfg.resolvePlanReview({ repoRoot: repoK }).cap, 3);
 writeUserCfg({ planReview: { source: 'sonnet', cap: 5 }, orchestrator: { bashNudge: 12 } });
 p = cfg.resolvePlanReview({ repoRoot: bare });
 assert('user plan review, per key', [p.source, p.consistency, p.cap], ['sonnet', 'sonnet', 5]);
@@ -242,7 +243,7 @@ assert('sonar bad url falls back, good key kept', [sonarBad.url, sonarBad.projec
 assert('sonar bad url warns once', sonarBad.warnings.length, 1);
 
 console.log('\nbranchReview table:');
-const BR_DEFAULTS = { model: 'opus', maxRounds: 2, maxChangedLines: 8000, maxPassLines: 6000, maxPassFiles: 25, excludePaths: [] };
+const BR_DEFAULTS = { model: 'opus', maxRounds: 3, maxChangedLines: 8000, maxPassLines: 6000, maxPassFiles: 25, excludePaths: [] };
 const BR_ROWS = [
     { name: 'no files: defaults', user: null, repo: null, want: BR_DEFAULTS, warns: 0 },
     { name: 'user sets the cap', user: { branchReview: { maxChangedLines: 40000 } }, repo: null, want: { ...BR_DEFAULTS, maxChangedLines: 40000 }, warns: 0 },
@@ -375,12 +376,12 @@ assert('--model overrides', [j.model, j.source], ['sonnet', 'override']);
 j = JSON.parse(runCli(['review', '--round', '1', '--repo', gitRepo], sb));
 assert('--repo works from another cwd', [j.round, j.agent, j.model], [1, 'code-reviewer', 'sonnet']);
 j = JSON.parse(runCli(['plan-review', '--repo', gitRepo], sb));
-assert('plan-review prints the plan result', [j.source, j.consistency, j.cap], ['opus', 'sonnet', 2]);
+assert('plan-review prints the plan result', [j.source, j.consistency, j.cap], ['opus', 'sonnet', 3]);
 assert('plan-review enabled by default', [j.enabled, j.enabledSource], [true, 'default']);
 writeUserCfg({ steps: { review: { 'plan-review': false } } });
 j = JSON.parse(runCli(['plan-review', '--repo', gitRepo], sb));
 assert('plan-review enabled false from the user file', [j.enabled, j.enabledSource], [false, 'user']);
-assert('plan-review keeps its other keys when off', [j.source, j.consistency, j.cap], ['opus', 'sonnet', 2]);
+assert('plan-review keeps its other keys when off', [j.source, j.consistency, j.cap], ['opus', 'sonnet', 3]);
 clearUserCfg();
 {
     const savedRepoCfg = fs.readFileSync(path.join(gitRepo, '.claude', 'sdlc-review.json'), 'utf-8');
@@ -498,7 +499,7 @@ assert('outside a repo warns', j.warnings.length > 0, true);
     const mr = (args, repo = mrDir) => spawnSync('node', [cli, 'max-rounds', ...args, '--repo', repo], { cwd: mrDir, encoding: 'utf-8', env: mrEnv });
     const read = () => JSON.parse(fs.readFileSync(mrFile, 'utf-8'));
     let r = mr(['show']);
-    assert('max-rounds show, no file: exit 0, the default', [r.status, JSON.parse(r.stdout).maxRounds, JSON.parse(r.stdout).source], [0, 2, 'default']);
+    assert('max-rounds show, no file: exit 0, the default', [r.status, JSON.parse(r.stdout).maxRounds, JSON.parse(r.stdout).source], [0, 3, 'default']);
     r = mr(['set', '3']);
     assert('max-rounds set creates the file', [r.status, read()], [0, { maxRounds: 3 }]);
     assert('max-rounds set prints the value and path', JSON.parse(r.stdout), { maxRounds: 3, path: mrFile, warnings: [] });
@@ -522,7 +523,7 @@ assert('outside a repo warns', j.warnings.length > 0, true);
     fs.writeFileSync(mrFile, JSON.stringify({ maxRounds: 0 }));
     r = JSON.parse(mr(['show']).stdout);
     assert('max-rounds show: invalid stored value falls back to the default with a warning',
-        [r.maxRounds, r.source, r.warnings.some(w => w.includes('maxRounds'))], [2, 'default', true]);
+        [r.maxRounds, r.source, r.warnings.some(w => w.includes('maxRounds'))], [3, 'default', true]);
     // A repo file that sets maxRounds wins over the user file; both show and set say so.
     fs.mkdirSync(path.join(mrDir, '.claude'));
     fs.writeFileSync(path.join(mrDir, '.claude', 'sdlc-review.json'), JSON.stringify({ maxRounds: 4 }));
@@ -540,7 +541,7 @@ const brRes = runCliRaw(['branch-review', '--repo', gitRepo], sb);
 const brJson = JSON.parse(brRes.stdout.trim());
 assert('branch-review CLI exits 0 and prints the section',
     [brRes.status, brJson.model, brJson.maxRounds, brJson.maxChangedLines, brJson.maxPassLines, brJson.warnings],
-    [0, 'opus', 2, 40000, 6000, []]);
+    [0, 'opus', 3, 40000, 6000, []]);
 clearUserCfg();
 
 console.log('\nfollowupFixes resolve and set:');

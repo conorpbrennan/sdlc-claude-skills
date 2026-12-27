@@ -40,7 +40,7 @@ hand.
 
 On **FAIL**, do NOT write the marker. Surface the failing items and fix
 with user permission. Rerun on `sdlc:code-reviewer-deep`. The hook refuses a
-round-1 marker from `code-reviewer-deep`. After `maxRounds` FAILs (default 2) stop
+round-1 marker from `code-reviewer-deep`. After `maxRounds` FAILs stop
 and ask the user to fix-and-rerun or to accept with the gap named in the commit message.
 
 **Stop after the marker is written.** Completing a review does not grant

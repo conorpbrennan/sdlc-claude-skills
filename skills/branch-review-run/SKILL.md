@@ -80,7 +80,7 @@ file. The reviewer criteria file is `<plugin>/agents/code-reviewer.md`.
 5. FAIL: show the findings to the user. Fix only with the user's permission
    (or a standing authorisation), through a fresh fix agent, never the
    reviewer. Then rerun on a fresh reviewer, up to `maxRounds` rounds. This is
-   the two-round stop: after `maxRounds` FAILs, stop and ask the owner to choose
+   the round-cap stop: after `maxRounds` FAILs, stop and ask the owner to choose
    between fixing and opening the PR with the gap named.
 
 ## Threat model

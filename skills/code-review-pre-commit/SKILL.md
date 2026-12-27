@@ -92,7 +92,7 @@ follows it too.
   `--deep` on round 1; the hook refuses a `code-reviewer-deep:round1` marker.
 - Any FAIL reruns on `sdlc:code-reviewer-deep` after the fix, on the
   configured model (default Opus).
-- After `maxRounds` FAILs (default 2), stop. Do not dispatch another review.
+- After `maxRounds` FAILs, stop. Do not dispatch another review.
   Show the open items and ask the user to choose: fix and rerun, or accept
   with the gap named in the commit message. On accept, the user writes the
   marker. The hook refuses a marker for a round above the cap; raising
@@ -206,7 +206,7 @@ that the index lacks, so the review knows what it is not seeing. A test
 inside a wholly ignored directory is invisible to that check, which is why
 the prompt above forbids ignored paths.
 
-On `GAP_PATCH: FAIL`, surface the reason. After two FAILs stop and ask
+On `GAP_PATCH: FAIL`, surface the reason. After `maxRounds` FAILs stop and ask
 the user, as in the rounds policy.
 </gap-patching-mode>
 

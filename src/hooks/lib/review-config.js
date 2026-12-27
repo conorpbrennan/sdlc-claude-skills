@@ -42,16 +42,19 @@ const TOKEN_THRESHOLD_PATTERN = /^(\d+)(?:\.(\d+))?([km])?$/;
 const TOKEN_UNITS = Object.freeze({ k: 1000, m: 1000000 });
 const MAX_THRESHOLD_PERCENT = 99;
 
+// The default cap on review rounds: pre-commit, branch and plan review alike.
+const DEFAULT_MAX_ROUNDS = 3;
+
 const DEFAULTS = {
     contextThreshold: DEFAULT_CONTEXT_THRESHOLD,
     contextAutomation: true,
     fableAccess: FABLE_MODES.AUTO,
     round1: 'sonnet',
     round2: 'opus',
-    maxRounds: 2,
-    planReview: { source: 'opus', consistency: 'sonnet', cap: 2 },
+    maxRounds: DEFAULT_MAX_ROUNDS,
+    planReview: { source: 'opus', consistency: 'sonnet', cap: DEFAULT_MAX_ROUNDS },
     orchestrator: { bashNudge: 8 },
-    branchReview: { model: 'opus', maxRounds: 2, maxChangedLines: 8000, maxPassLines: 6000, maxPassFiles: 25, excludePaths: [] },
+    branchReview: { model: 'opus', maxRounds: DEFAULT_MAX_ROUNDS, maxChangedLines: 8000, maxPassLines: 6000, maxPassFiles: 25, excludePaths: [] },
     sonar: { url: '', projectKey: '', tokenEnv: 'SONAR_TOKEN' },
     verify: { ignorePaths: [] },
     followupFixes: { windowDays: 14, lookbackDays: 90, minSharedFiles: 1, fixPattern: '\\b(fix|fixes|hotfix|bugfix|revert)\\b', hotFilePercent: 30, fixExcludePattern: 'sonar|gitar|review|\\bruff\\b|\\blint\\b|fix round|\\bpr ?#?\\d+\\b' },
