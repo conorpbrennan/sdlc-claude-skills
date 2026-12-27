@@ -107,7 +107,7 @@ backslash-newline joins and `3<<` heredocs.
   Claude writes, or a regression in an existing gate. A shape Claude would
   not write is a rabbit hole. It is ADVISORY, not CRITICAL, and it is named
   as a gap, not chased.
-- Stop at the two-round cap. Do not offer a third round. Commit with the
+- Stop at the round cap (`maxRounds`). Do not offer a round past it. Commit with the
   open gaps named in the commit message and PR, and let the owner decide
   from there.
 

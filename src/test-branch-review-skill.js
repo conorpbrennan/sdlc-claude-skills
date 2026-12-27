@@ -156,7 +156,7 @@ console.log('\nbranch-review loop: bounded Not read follow-up:');
 
 console.log('\nSKILL.md:');
 {
-    const needles = ['branch-review-cli.js', 'check-report', 'maxRounds', 'two-round', 'sdlc:code-reviewer-deep', 'reviewer-prompt.md', 'timing-log.js', '<report path>', 'passLines'];
+    const needles = ['branch-review-cli.js', 'check-report', 'maxRounds', 'round-cap stop', 'sdlc:code-reviewer-deep', 'reviewer-prompt.md', 'timing-log.js', '<report path>', 'passLines'];
     for (const n of needles) ok('names ' + n, skill.includes(n));
     ok('has no git hash-object', !skill.includes('git hash-object'));
     ok('has no printf', !skill.includes('printf'));

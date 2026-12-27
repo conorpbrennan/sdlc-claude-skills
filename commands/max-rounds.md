@@ -6,7 +6,7 @@ description: Show or set the review round cap (maxRounds) in ~/.claude/sdlc-revi
 
 `maxRounds` in `~/.claude/sdlc-review.json` is how many pre-commit review
 rounds run on one commit before the review stops and the owner chooses:
-fix and rerun, or accept with the gap named. The default is 2. The hook
+fix and rerun, or accept with the gap named. The default is 3. The hook
 refuses a review marker for a round above the cap. A repo file
 `<repo>/.claude/sdlc-review.json` that sets its own `maxRounds` wins in
 that repo.

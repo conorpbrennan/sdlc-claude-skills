@@ -125,7 +125,7 @@ D2) so the record of why is in the same document as the work.
 
 Some of those points are the same on every plan and are easy to forget
 because they are about the process rather than the work. The pre-run review
-loop cap is not one of them: it is two rounds and not an owner question (§2a).
+loop cap is not one of them: it is `planReview.cap` and not an owner question (§2a).
 
 The first is standing authorisation to run unattended: §7a.3 and §8 have the orchestrator stage and
 commit without asking, and §18.3 has it dispatch a fix round the same way,
@@ -169,18 +169,18 @@ answers change the text it is reviewing.
   stopping rule, and note what it is not — it is not "no findings". A heavy
   reviewer given a large document will almost always find something; the
   question the loop asks is whether it found a *kind* of thing that is new.
-- **The cap of two.** The maximum number of iterations is two, the default of
-  `planReview.cap` in `sdlc-review.json`. It is not an owner question and it
+- **The round cap.** The maximum number of iterations is `planReview.cap` in
+  `sdlc-review.json`. It is not an owner question and it
   does not rise mid-run. `review-config-cli.js plan-review` reports the cap
-  but does not stop a further round; the orchestrator holds it. No third
-  round, under any wording. Round 1 is the Opus source round on the whole document.
-  Then the cut job (below). Round 2 runs only when the fold-in changed a seam
+  but does not stop a further round; the orchestrator holds it. No round
+  past the cap, under any wording. Round 1 is the Opus source round on the whole document.
+  Then the cut job (below). A later round runs only when the fold-in changed a seam
   table row or an ASSUMES LANDED line, scoped to those rows (§21.4). A T0
   plan runs no agent review. Evidence, 19 Oct 2026: plans of
   150-450 KB went 3-5 review rounds and never converged; the one 86 KB plan
-  converged in 3. A NOT YET with material findings at round 2 means the plan is
+  converged in 3. A NOT YET with material findings at the cap means the plan is
   too large or a design point is open. Split it by phase (`check_size.py`,
-  §17) or return to the owner decisions; do not run a third round.
+  §17) or return to the owner decisions; do not run another round.
 
 **The cut job.** After round 1 and before the fold-in, a separate Sonnet
 pass (not the round-1 reviewer) is asked one question: "for each step, what
@@ -228,9 +228,9 @@ carries `TIER: opus: plan source review`. An *internal-consistency* round
 holds the document against itself. It runs on Sonnet. A consistency round is
 still always followed by a source round (§2b). The two models and the default
 cap come from `sdlc-review.json` (`planReview.source`, `planReview.consistency`,
-`planReview.cap`; defaults opus, sonnet, 2). Read them with
+`planReview.cap`; defaults opus, sonnet, 3). Read them with
 `node <plugin>/src/hooks/review-config-cli.js plan-review`. The cap is not an
-owner question and does not rise mid-run (see "The cap of two" above).
+owner question and does not rise mid-run (see "The round cap" above).
 
 Three failure modes were seen: churn, confirmation, and the unreviewed fix. No round reviews its
 own fold-in: the next round reviews the document that contains it, and that holds only where its
@@ -472,11 +472,11 @@ working tree. It conflicts only if the next implementer edited the same
 lines, in which case that pair falls back to sequential.
 
 **A worktree serves one round.** The fixed worktree is destroyed with the
-export, and round two gets a fresh one from HEAD with the new
+export, and the next round gets a fresh one from HEAD with the new
 `git diff --cached` applied. This is not tidiness. A fix agent's edits land
 in that worktree's *working tree*, unstaged, so its `git diff --cached` is
-still round one's diff — and `git diff --cached` is how a reviewer reads a
-diff. Reuse the worktree and round two reviews the code that already failed,
+still the previous round's diff — and `git diff --cached` is how a reviewer reads a
+diff. Reuse the worktree and the next round reviews the code that already failed,
 then returns a PASS that binds, through the main tree's index, to a diff
 nobody read. That is §12's incident again, arrived at through hygiene rather
 than a buffer.
@@ -539,7 +539,7 @@ what was reviewed.
 Per-commit review caught four small local defects the step tests had passed: a real client id in a test comment, a census total that could disagree with its counts, a zero-median group suppressing a member that moved 400 percent, and a spec example quoting the wrong policy file, which a phase-level review would have buried (history.md §9).
 
 **Rule.** Round one on the everyday reviewer (Sonnet), whatever the change.
-Any rerun after a FAIL on the deep reviewer (Opus). After two FAILs, stop
+Any rerun after a FAIL on the deep reviewer (Opus). After `maxRounds` FAILs, stop
 and ask. The heavy tier
 (Opus) is for the plan's source rounds and the signed spec, where a defect costs an
 amendment; it earned its cost there twice, which is why it is the default
@@ -743,7 +743,7 @@ worse than none>
 BUDGET: <the tool calls (about 40 or fewer, §17), the wall clock this step is expected to cost and the number of
 reviewer rounds expected. The run's baseline: implementations ten to
 twenty-five minutes, reviews three to five, one implementer pass and one
-or two rounds (§7a). The field earns its place on the steps that break
+or a few rounds (§7a). The field earns its place on the steps that break
 that baseline, so name any measurement, sweep or regeneration that will
 take materially longer, with its expected duration and what it is waiting
 on. A step that reads "1 + 2" like every other step has said nothing.>
@@ -884,13 +884,13 @@ error to fix).
 
 Round one is the everyday reviewer, whatever the change. Any FAIL reruns on
 the deep reviewer once the fix is in. After
-two FAILs, stop: do not dispatch a third review. Show the open items and ask
+`maxRounds` FAILs, stop: do not dispatch another review. Show the open items and ask
 the owner to choose between fixing and accepting with the gap named in the
 commit message (§9). The run has a bounded number of rounds per step by
 construction, which is what stops a step consuming a day of reviewer time.
 
 **A finding inside the step's file set is a fix round, not a new step.** If
-the fix touches only files in the step's declared set, it is round one's fix
+the fix touches only files in the step's declared set, it is that round's fix
 on the same commit: fresh fix agent, same review, same §18.3 path. An inserted
 step (§18.6) is for a finding that needs a file outside the set or a
 prerequisite the plan lacks.
@@ -902,22 +902,22 @@ dispatched with the step, the original report and the findings verbatim
 (§21.3). It fixes, re-runs the step's *whole* GATE rather than the failing
 condition, and reports to §19 with the round number. Under §7a it works in the
 reviewer's worktree, which is destroyed when its fix is exported — a worktree
-serves one round, and round two gets a fresh one (§7a); otherwise it works in
+serves one round, and the next round gets a fresh one (§7a); otherwise it works in
 the main tree, with the diff still staged. The orchestrator does not make the
 fix itself: an edit with no report behind it is the unauditable move §18.4
 exists to prevent, and it is worse here because a review round is attached to
 it.
 
-**What round two reviews.** The whole staged diff, not the fix delta. A
+**What a later round reviews.** The whole staged diff, not the fix delta. A
 reviewer shown only the delta cannot see what the fix broke, and the marker
 binds a PASS to the hash of the entire staged diff in any case (see Terms),
 so a PASS earned on a delta is a PASS bound to a diff nobody read — §12's
-incident with the read buffer replaced by a choice. Round two is dispatched
-with the same REVIEW field plus the round-one findings and the fix report, so
+incident with the read buffer replaced by a choice. A later round is dispatched
+with the same REVIEW field plus the previous round's findings and the fix report, so
 the reviewer can check the specific claim that each finding is closed as well
 as the diff as a whole.
 
-**Committing an owner-accepted gap.** The other exit from two FAILs is the
+**Committing an owner-accepted gap.** The other exit from `maxRounds` FAILs is the
 owner accepting the gap, and nothing had said how that commit happens: after
 a FAIL there is no PASS marker, and the gate blocks — correctly, because
 nothing passed. An acceptance is therefore an override of the gate, and it is
@@ -1055,7 +1055,7 @@ TREE: staged <step id | nothing>; unstaged <step id | clean>. Worktrees
   open: <path, whose step, whose round | none> (§7a.2)
 DISPOSITIONS: <per review round, including the cut job's output: each finding,
   accepted and where it landed, or rejected and why; a round is named by its
-  kind (source round 1, cut job, seam-scoped round 2, document review)>
+  kind (source round 1, cut job, seam-scoped round n, document review)>
 DECISIONS-OPEN: <empty at the start; each choice an implementer made
   mid-run, with the option taken and why it is conservative (§18.5)>
 AS BUILT: <written last, from the STEP blocks below, never from memory (§13)>
@@ -1195,8 +1195,8 @@ unused.
    document, so the record of why sits beside the work. One answer is
    recorded here on every plan: the standing authorisation to stage, commit and dispatch
    fixes unattended, quoting the harness rules it overrides (§2). The review-loop
-   cap is not asked (it is two, §2a); a third round is never allowed, and
-   the round-2 trigger and what it examined are recorded in the tracker's
+   cap is not asked (it is `planReview.cap`, §2a); a round past it is never
+   allowed, and the later-round trigger and what it examined are recorded in the tracker's
    DISPOSITIONS field (§19a), not here. Where any step carries a named-reader condition (§16), a second: which steps those
    are and at which breaks the owner clears them. Unbatched, they are read
    one at a time and the run waits on a person per step; unnamed, they are
@@ -1225,8 +1225,8 @@ unused.
    `artefact, producer, consumer, shape`. Producer and consumer are step ids;
    shape is the signature, format or keys, precise enough that the consumer's
    step can be written without opening the producer's. A seam with no consumer
-   is dead; a consumer with no producer is a missing step. A round 2 of the
-   review (§2a) is scoped to the rows round 1 changed.
+   is dead; a consumer with no producer is a missing step. A later round of the
+   review (§2a) is scoped to the rows the previous fold-in changed.
 5. **The steps.** Each to the §16 template.
 6. **What NOT to do.** The plausible wrong turns, named, with why each is
    wrong. Cheaper here than in a review of the diff that took one.
@@ -1436,9 +1436,9 @@ is §21.1 with three substitutions and nothing else new:
    condition. A fix that changes what the step delivers is §18.4 — stop and
    report rather than redesign.
 
-Its worktree is destroyed once the fix is exported, and round two is
+Its worktree is destroyed once the fix is exported, and the next round is
 dispatched into a fresh one (§7a). A fix agent leaves its edits unstaged in
-the worktree it was given, so a reused worktree would show round two the
+the worktree it was given, so a reused worktree would show the next round the
 diff that failed.
 
 It reports to §19 with the round number, writing the report to
@@ -1458,9 +1458,9 @@ Dispatch: the model comes from the round's input (§2a). A source round runs on
 `model: "opus"` and its prompt carries a `TIER: opus: plan source review`
 line. An internal-consistency round runs on `model: "sonnet"`. Read both with
 `node <plugin>/src/hooks/review-config-cli.js plan-review`; the cap it prints
-is 2 by default. Round 1 is a source round on the whole document. Round 2
-runs only when the fold-in changed a seam table row or an ASSUMES LANDED
-line; its input is those rows (the prompt below). No third round.
+is 3 by default. Round 1 is a source round on the whole document. A later
+round runs only when the fold-in changed a seam table row or an ASSUMES LANDED
+line; its input is those rows (the prompt below). No round past the cap.
 
 ```
 You are reviewing <document path>, revision <n>, as a document. You are
@@ -1472,7 +1472,7 @@ and by whom>
 THE ONE INPUT YOU HOLD IT AGAINST:
 <exactly one of: the source material it claims to describe; the document
 itself, for internal consistency; a run artefact; the policy or spec
-register; the rules it claims to satisfy; for round 2, only the seam table
+register; the rules it claims to satisfy; for a later round, only the seam table
 rows and ASSUMES LANDED lines the fold-in changed, pasted, and not the whole
 document>
 

@@ -34,7 +34,7 @@ paragraph and the reduced-form rule that stood here.
 | Tier | Rule | Form |
 |---|---|---|
 | T0 | Three steps or fewer, no two steps sharing a file, one sitting, no frozen target | The §22 list: one page, no agent review, a status line under each step. Keep `check_citations.py`. |
-| T1 | 10 steps or fewer, and the seam table fits in §20.4 | One plan, within the `check_size.py` caps. One Opus source round; a second, seam-scoped, only if round 1 changed a seam. |
+| T1 | 10 steps or fewer, and the seam table fits in §20.4 | One plan, within the `check_size.py` caps. One Opus source round; a later one, seam-scoped, only if the last fold-in changed a seam. |
 | T2 | More than 10 steps, or phases | An index plus self-contained phase plans, each a T1 plan. Plan text is never a pointer target: a phase plan states what it needs, it does not cite another plan's text. |
 
 Search-shaped work fits no tier; it is sent away (above). The gates never
@@ -45,7 +45,7 @@ scale down; the paperwork does.
 1. **Ask the owner decisions first (§2, §20.3).** Every point only the owner
    can settle, each with its options priced and the step it blocks. Two
    recur on every plan and are easy to miss because they are about process.
-   The review-loop cap is not one of them: it is two rounds, set in
+   The review-loop cap is not one of them: it is `planReview.cap`, set in
    `sdlc-review.json`, and not put to the owner (§2a):
    - standing authorisation to stage, commit and dispatch fixes unattended,
      quoting the harness rules it overrides — otherwise the run stalls at
@@ -77,7 +77,7 @@ scale down; the paperwork does.
 
 ### The pre-run review loop (§2a)
 
-The loop is capped at **two rounds**. Stop earlier on no new criteria, then
+The loop is capped at **`planReview.cap` rounds**. Stop earlier on no new criteria, then
 dispatch step one. A T0 plan (§0) runs no agent review: it gets
 `check_citations.py` and no round.
 
@@ -88,10 +88,11 @@ dispatch step one. A T0 plan (§0) runs no agent review: it gets
   that step or a reason to leave it; both are recorded in the tracker's DISPOSITIONS field (§19a), which is
   where a later round and the owner read it. It cuts as well as adds: a
   step that survives it is shorter or the same.
-- **Round 2 runs only when the fold-in changed a seam table row or an
+- **A later round runs only when the fold-in changed a seam table row or an
   ASSUMES LANDED line.** The test is a diff of the seam table (§20.4) and of
-  those lines between revision 1 and the fold-in: no changed row or line, no
-  round 2. Its **single input** is those rows and lines, not the whole
+  those lines between the revision the last round reviewed and its fold-in:
+  no changed row or line, no further round. Its **single input** is those rows
+  and lines, not the whole
   document (§21.4's prompt).
 - One **fresh** independent reviewer per round, given the document and
   **exactly one input** to hold it against (§21.4's prompt). Do not tell it
@@ -101,22 +102,22 @@ dispatch step one. A T0 plan (§0) runs no agent review: it gets
   `TIER: opus: plan source review`. An internal-consistency round runs on
   Sonnet. Models and default cap come from `sdlc-review.json`
   (`planReview.source`, `planReview.consistency`, `planReview.cap`; defaults
-  opus, sonnet, 2), read with
+  opus, sonnet, 3), read with
   `node <plugin>/src/hooks/review-config-cli.js plan-review`. The cap is not
   an owner question and does not rise mid-run. `review-config-cli.js
-  plan-review` reports the cap; it does not stop a third round, so the
-  orchestrator holds it. No third round, under any wording.
+  plan-review` reports the cap; it does not stop a further round, so the
+  orchestrator holds it. No round past the cap, under any wording.
   When that command prints `enabled: false`, skip the review loop and record
   the skip in §20.3.
-- **A NOT YET with material findings at round 2** means the plan is too large
+- **A NOT YET with material findings at the cap** means the plan is too large
   or a design point is open. Split it by phase (`check_size.py`, §17) or
-  return to the owner decisions. Do not run a third round to chase it.
+  return to the owner decisions. Do not run another round to chase it.
   Evidence, 19 Oct 2026: plans of 150-450 KB ran 3-5 review rounds and never
   converged; the one 86 KB plan converged in 3.
 - Disposition every finding as the round closes — folded in, or rejected
   with the reason — into the tracker's DISPOSITIONS field (§19a), before the next round starts.
 - **Stop on: no new criteria** (every finding names a defect class already
-  dispositioned) **or the cap of two.**
+  dispositioned) **or `planReview.cap`.**
 
 **The fold-in is the least-checked text (§2b).** The finding was verified;
 the fix that closes it is new text no round has read, and a correction flag
@@ -198,8 +199,8 @@ Per step:
    decides between a fix and a remediation, and it is as unchecked as a
    fold-in (§2b). A fresh implementer fixes — never the reviewer, never you.
    Its worktree is destroyed with the export; **a worktree serves one
-   round.** Round two reviews the whole staged diff, not the delta. After
-   two FAILs stop and ask the owner.
+   round.** Each later round reviews the whole staged diff, not the delta. After
+   `maxRounds` FAILs stop and ask the owner.
 7. **A finding inside the step's file set is a fix round, not a step**
    (§18.3, §18.6): fresh fix agent, same commit, same review. Inserted steps
    nearly doubled commit counts in three runs (24+20, 20+18, 32+14; 19 Oct

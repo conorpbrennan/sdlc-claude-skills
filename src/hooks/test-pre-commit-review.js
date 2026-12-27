@@ -1180,12 +1180,12 @@ try {
     assertContains('recipe recomputes the diff hash with the shared pipeline', r.systemMessage || '', '$(' + gitReadLib.HASH_PIPELINE + ')');
     assertContains('recipe uses printf', r.systemMessage || '', "printf 'PASS");
     assertContains('recipe writes the absolute marker path', r.systemMessage || '', MARKER);
-    assertContains('message states the rounds policy', r.systemMessage || '', 'After 2 FAILs stop');
+    assertContains('message states the rounds policy', r.systemMessage || '', 'After 3 FAILs stop');
     assertContains('policy puts round 1 on code-reviewer always', r.systemMessage || '',
         'Round 1: sdlc:code-reviewer on sonnet (default)');
     assertContains('policy puts every rerun on code-reviewer-deep', r.systemMessage || '',
         'rerun with --deep: sdlc:code-reviewer-deep on opus (default)');
-    assertContains('policy states the cap', r.systemMessage || '', 'Cap: 2 rounds');
+    assertContains('policy states the cap', r.systemMessage || '', 'Cap: 3 rounds');
     assertContains('message gives the path of review-config-cli.js', r.systemMessage || '',
         path.join(__dirname, 'review-config-cli.js'));
     assertContains('timing command records model and source', r.systemMessage || '', 'model=<m> source="<source>"');
@@ -1253,7 +1253,7 @@ try {
         }
 
         let t = cfgRepo(JSON.stringify({
-            round1: 'haiku', round2: 'sonnet', rules: [{ paths: ['app.py'], round2: 'opus' }], maxRounds: 3,
+            round1: 'haiku', round2: 'sonnet', rules: [{ paths: ['app.py'], round2: 'opus' }], maxRounds: 4,
         }));
         r = t.run();
         assert('configured repo still blocks for review', r.decision, 'block');
@@ -1261,18 +1261,18 @@ try {
             'Round 1: sdlc:code-reviewer on haiku (repo config)');
         assertContains('block names the deep model and the rule that set it', r.systemMessage || '',
             'fix and rerun with --deep: sdlc:code-reviewer-deep on opus (rule app.py (repo config))');
-        assertContains('block states the configured cap', r.systemMessage || '', 'Cap: 3 rounds');
+        assertContains('block states the configured cap', r.systemMessage || '', 'Cap: 4 rounds');
         assertContains('block still forbids --deep on round 1', r.systemMessage || '', 'do not pass --deep on round 1');
         assertContains('block gives the config CLI path', r.systemMessage || '',
             'node "' + path.join(__dirname, 'review-config-cli.js') + '" review --round <n>');
         assertFalse('no warnings sentence for a clean config', /Config warnings/.test(r.systemMessage || ''));
 
-        // Round cap: a round-3 marker is refused under the default cap of 2.
+        // Round cap: a round-4 marker is refused under the default cap of 3.
         t = cfgRepo(null);
-        t.marker('PASS\n' + t.hash + '\nnone\ncode-reviewer-deep:round3:PASS');
+        t.marker('PASS\n' + t.hash + '\nnone\ncode-reviewer-deep:round4:PASS');
         r = t.run();
-        assert('round-3 marker is refused under the default cap', r.decision, 'block');
-        assertContains('cap block says round 3 exceeds the cap of 2', r.reason || '', 'round 3 exceeds the cap of 2');
+        assert('round-4 marker is refused under the default cap', r.decision, 'block');
+        assertContains('cap block says round 4 exceeds the cap of 3', r.reason || '', 'round 4 exceeds the cap of 3');
         assertContains('cap block says the cap is the default', r.reason || '', 'default');
         assertContains('cap block hands the decision to the owner', r.systemMessage || '', 'maxRounds');
         assertContains('cap block offers acceptance with the gap named', r.systemMessage || '', 'commit message');
@@ -1283,14 +1283,14 @@ try {
         t.marker('PASS\n' + t.hash + '\nnone\ncode-reviewer-deep');
         assert('a tag with no round keeps today\'s behaviour', t.run().decision, 'approve');
 
-        // ... and accepted when the repo config raises maxRounds to 3.
-        t = cfgRepo(JSON.stringify({ maxRounds: 3 }));
-        t.marker('PASS\n' + t.hash + '\nnone\ncode-reviewer-deep:round3:PASS');
-        assert('round-3 marker is accepted when the repo sets maxRounds 3', t.run().decision, 'approve');
+        // ... and accepted when the repo config raises maxRounds to 4.
+        t = cfgRepo(JSON.stringify({ maxRounds: 4 }));
         t.marker('PASS\n' + t.hash + '\nnone\ncode-reviewer-deep:round4:PASS');
+        assert('round-4 marker is accepted when the repo sets maxRounds 4', t.run().decision, 'approve');
+        t.marker('PASS\n' + t.hash + '\nnone\ncode-reviewer-deep:round5:PASS');
         r = t.run();
-        assert('round-4 marker is refused under maxRounds 3', r.decision, 'block');
-        assertContains('refusal names the repo cap', r.reason || '', 'round 4 exceeds the cap of 3');
+        assert('round-5 marker is refused under maxRounds 4', r.decision, 'block');
+        assertContains('refusal names the repo cap', r.reason || '', 'round 5 exceeds the cap of 4');
         assertContains('refusal names the config file as the layer', r.reason || '', 'sdlc-review.json');
 
         // Bad config never blocks and never crashes: defaults plus a warning.
