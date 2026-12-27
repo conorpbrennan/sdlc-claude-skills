@@ -10,7 +10,7 @@
 import type { EngineInterface, Register, SessionContextUsage } from 'claude-code';
 
 const TICK_MS = 1000;
-// A session whose first figure is over this share of the threshold never arms.
+// A session whose starting figure (the lowest before the check) is over this share of the threshold never arms.
 const BASELINE_MARGIN = 0.75;
 
 const NODE = 'node';
@@ -390,7 +390,10 @@ export const register: Register = (on) => {
     on('session.measure', async ($, e, next) => {
         const s = stateFor(sessions, await $.session.id());
         s.context = e.context;
-        if (e.context.tokens !== undefined) s.baseline ??= e.context;
+        // The baseline is the lowest figure before it is checked, not the first:
+        // after /clear a reading of the old session's size can arrive first.
+        const tokens = e.context.tokens;
+        if (!s.baselineChecked && tokens !== undefined && tokens < (s.baseline?.tokens ?? Infinity)) s.baseline = e.context;
         return next(e);
     });
     // Also raised by /clear: an ended session must not act if it is resumed.

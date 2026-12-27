@@ -793,8 +793,10 @@ account.
 The default is `20%`. A repo file wins over the user file. Show or set it with
 `/sdlc:context-threshold [value]`. The command writes the user file.
 
-The mod stays off for a session, with one notice, when its first context figure
-is at or over 75% of the threshold. In the live test, sessions started at about
+The mod stays off for a session, with one notice, when its starting context
+figure is at or over 75% of the threshold. The starting figure is the lowest one
+seen up to the end of the first answered turn, because a figure from before a `/clear`
+can arrive first. In the live test, sessions started at about
 55k and resumed at about 57k. Other setups differ. So on a 200k-window model the
 default `20%` (40k) does nothing in that setup. Set a higher one, for example
 `/sdlc:context-threshold 100k`.
