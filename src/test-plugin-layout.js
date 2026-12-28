@@ -18,6 +18,13 @@ const LEGACY_HOOKS = path.join(ROOT, 'legacy', 'hooks-config.json');
 
 const PLUGIN_PREFIX = 'node "${CLAUDE_PLUGIN_ROOT}/src/hooks/';
 const INSTRUCTIONS_TIMEOUT = 5;  // seconds
+// The PreToolUse gates that can run long. Each must set onFailure to "block".
+const FAIL_CLOSED_GATES = ['pre-commit-review.js', 'pre-commit-hygiene.js'];
+// Seconds the review hook needs after its coverage wait ends (diff-cover, the block message).
+const COV_WAIT_MARGIN_SECONDS = 30;
+// Seconds the hygiene hook's total deadline must leave under its hook timeout.
+const HYGIENE_MARGIN_SECONDS = 30;
+const { COV_WAIT_DEFAULT_MS } = require('./hooks/pre-commit-review.js');
 
 // The wiring hooks/hooks.json must carry, frozen here so the check needs no
 // other file: event -> blocks of { matcher, hooks: [[type, script, timeout]] },
@@ -26,6 +33,9 @@ const INSTRUCTIONS_TIMEOUT = 5;  // seconds
 // instructions hook in its own SessionStart block ahead of the feature hook.
 // Every timeout is in seconds (Claude Code's unit; the default is 60). The legacy
 // wiring's values were milliseconds, so they were not copied across.
+// A fourth entry is the hook's `onFailure`. It is present only on the gates that
+// must fail closed: without it a timed-out or crashed PreToolUse hook lets the
+// call through.
 const EXPECTED_WIRING = {
     SessionStart: [
         { matcher: null, hooks: [['command', 'session-start-instructions.js', INSTRUCTIONS_TIMEOUT]] },
@@ -38,10 +48,10 @@ const EXPECTED_WIRING = {
         {
             matcher: 'Bash', hooks: [
                 ['command', 'pre-commit-feature.js', 10],
-                ['command', 'pre-commit-review.js', 30],
+                ['command', 'pre-commit-review.js', 180, 'block'],
                 ['command', 'pending-review-gate.js', 10],
                 ['command', 'enforce-co-author.js', 5],
-                ['command', 'pre-commit-hygiene.js', 300],
+                ['command', 'pre-commit-hygiene.js', 300, 'block'],
                 ['command', 'pre-pr-verify.js', 10],
                 ['command', 'pre-pr-branch-review.js', 15],
             ],
@@ -58,7 +68,7 @@ const EXPECTED_WIRING = {
             ],
         },
         { matcher: 'Read|Bash|Skill|Agent', hooks: [['command', 'orchestrator-mode.js', 5]] },
-        { matcher: 'Edit|Write|MultiEdit', hooks: [['command', 'post-edit-complexity.js', 10]] },
+        { matcher: 'Edit|Write|MultiEdit', hooks: [['command', 'post-edit-complexity.js', 10], ['command', 'post-edit-tdd-note.js', 5]] },
         { matcher: 'Read', hooks: [['command', 'read-trim.js', 10]] },
         { matcher: 'Agent|SendMessage|TaskStop', hooks: [['command', 'agent-ledger.js', 5]] },
     ],
@@ -104,18 +114,23 @@ function readJson(name, file) {
 // Reduce a hooks map to event -> [{matcher, hooks: [[type, script, timeout]]}],
 // keeping block and hook order, since order decides which block wins. A
 // missing matcher is kept distinct from "" so the translation stays literal.
+// A hook that sets `onFailure` carries it as a fourth entry.
 function wiring(hooksByEvent, prefix) {
     const out = {};
     for (const [event, blocks] of Object.entries(hooksByEvent)) {
         out[event] = blocks.map(block => ({
             matcher: 'matcher' in block ? block.matcher : null,
-            hooks: block.hooks.map(h => [
-                h.type,
-                h.command.startsWith(prefix)
-                    ? h.command.slice(prefix.length).replace(/"$/, '')
-                    : `UNPREFIXED: ${h.command}`,
-                h.timeout,
-            ]),
+            hooks: block.hooks.map(h => {
+                const row = [
+                    h.type,
+                    h.command.startsWith(prefix)
+                        ? h.command.slice(prefix.length).replace(/"$/, '')
+                        : `UNPREFIXED: ${h.command}`,
+                    h.timeout,
+                ];
+                if ('onFailure' in h) row.push(h.onFailure);
+                return row;
+            }),
         }));
     }
     return out;
@@ -172,6 +187,28 @@ if (hooksByEvent) {
     // Seconds, not milliseconds: a value read as ms would hold a hung gate for hours.
     const timeouts = Object.values(actual).flat().flatMap(b => b.hooks.map(h => h[2]));
     assert('every timeout is a whole number of seconds, 1 to 300', timeouts.every(t => Number.isInteger(t) && t >= 1 && t <= 300), true);
+
+    // A timed-out PreToolUse hook does not block the call unless the hook sets
+    // onFailure to "block" (code.claude.com/docs/en/hooks). The two gates that can
+    // run long must set it, or a slow run lets an unreviewed commit through.
+    const bashGates = (actual.PreToolUse || []).filter(b => b.matcher === 'Bash').flatMap(b => b.hooks);
+    const gate = name => bashGates.find(h => h[1] === name) || [];
+    for (const name of FAIL_CLOSED_GATES) {
+        assert(`${name} fails closed on a timeout or crash`, gate(name)[3], 'block');
+    }
+    // The review gate waits for the hygiene hook's coverage.xml. Its hook timeout
+    // must outlast that wait with room to finish, or the wait is cut off first.
+    const covWaitSeconds = COV_WAIT_DEFAULT_MS / 1000;
+    assert('the coverage wait default is a whole number of seconds', Number.isInteger(covWaitSeconds) && covWaitSeconds > 0, true);
+    assert(`pre-commit-review.js timeout outlasts the ${covWaitSeconds} s coverage wait by ${COV_WAIT_MARGIN_SECONDS} s`,
+        gate('pre-commit-review.js')[2] >= covWaitSeconds + COV_WAIT_MARGIN_SECONDS, true);
+    // The hygiene hook runs its checks in sequence under one total deadline. It
+    // must block by itself before the hook timeout does. The hook reads stdin
+    // when required, so the constant is read from its source.
+    const hygiene = fs.readFileSync(path.join(ROOT, 'src', 'hooks', 'pre-commit-hygiene.js'), 'utf-8');
+    const deadline = /^const HOOK_DEADLINE_MS = (\d+) \* 1000;$/m.exec(hygiene);
+    assert(`pre-commit-hygiene.js timeout outlasts its total deadline by ${HYGIENE_MARGIN_SECONDS} s`,
+        deadline !== null && gate('pre-commit-hygiene.js')[2] >= Number(deadline[1]) + HYGIENE_MARGIN_SECONDS, true);
 } else {
     assert('wiring comparable (hooks.json parsed)', false, true);
 }

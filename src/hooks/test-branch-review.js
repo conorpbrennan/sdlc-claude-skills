@@ -57,7 +57,10 @@ function newRepo(opts) {
     commit(dir, 'seed');
     git(['push', '-q', 'origin', 'main'], dir);
     git(['fetch', '-q', 'origin'], dir);
-    if (!(opts && opts.noOriginHead)) git(['remote', 'set-head', 'origin', 'main'], dir);
+    // Since git 2.48 a fetch creates origin/HEAD when it is missing, so "unset"
+    // has to be made, not assumed. The delete is a no-op on an older git.
+    if (opts && opts.noOriginHead) git(['update-ref', '--no-deref', '-d', 'refs/remotes/origin/HEAD'], dir);
+    else git(['remote', 'set-head', 'origin', 'main'], dir);
     git(['checkout', '-q', '-b', 'feat'], dir);
     return dir;
 }

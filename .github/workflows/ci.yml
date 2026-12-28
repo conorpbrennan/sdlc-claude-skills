@@ -1,0 +1,68 @@
+# Runs the test suites on every pull request and on every push to main.
+# Auto-update sends each push to main to every install, so the tests must run
+# somewhere other than the author's machine.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install ruff and pytest
+        run: python -m pip install ruff pytest
+      - name: Set a git identity for the suites that build scratch repos
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Run all suites
+        shell: bash
+        run: bash tools/run-tests.sh | tee "$RUNNER_TEMP/suites.log"
+      # The runner prints only "not ok" for a failing .js suite. Rerun each
+      # failed file on its own so the log shows which assertion failed. Each
+      # rerun reads /dev/null, or it would swallow the rest of the list.
+      - name: Show the output of each failed suite
+        if: failure()
+        shell: bash
+        run: |
+          git --version
+          grep '^rc=[^0]' "$RUNNER_TEMP/suites.log" | while read -r _ file; do
+            echo "::group::$file"
+            case "$file" in
+              *.js) node "$file" < /dev/null 2>&1 | tail -n 120 ;;
+              *) bash "$file" < /dev/null 2>&1 | tail -n 120 ;;
+            esac
+            echo "::endgroup::"
+          done
+
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Validate the plugin manifests
+        run: claude plugin validate .

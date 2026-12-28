@@ -1037,6 +1037,22 @@ try {
     assertContains('gate0 message says how to proceed', r0.systemMessage || '', 'separate command');
     assertFalse('gate0 writes no lock', fs.existsSync(LOCK));
     assertFalse('gate0 writes no marker', fs.existsSync(MARKER));
+    // The timing log records why a shape block fired and who ran the command,
+    // so /sdlc:review-timing can say which cause to fix.
+    {
+        const causeLog = path.join(os.tmpdir(), 'cause-timing-' + process.pid + '.jsonl');
+        const lastEnd = () => fs.readFileSync(causeLog, 'utf-8').trim().split('\n').map(l => JSON.parse(l))
+            .filter(e => e.event === 'hook.end' && e.hook === 'pre-commit-review').pop();
+        runHook('git add tmp/other.py && git commit -m x', { TIMING_LOG_PATH: causeLog });
+        let end = lastEnd();
+        assert('a shape block logs its gate and actor', end.via + ' ' + end.agent, 'command-unreliable main');
+        assertContains('a shape block logs its cause', String(end.detail), '`git add` runs in the same command');
+        assertTrue('the logged cause is one line of at most 80 chars', end.detail.length <= 80 && !/\n/.test(end.detail));
+        runHook('git commit -am x', { TIMING_LOG_PATH: causeLog }, { input: { agent_type: 'sdlc:implementer' } });
+        end = lastEnd();
+        assert('a block inside a sub-agent logs the agent type', end.via + ' ' + end.agent, 'command-unreliable sdlc:implementer');
+        fs.unlinkSync(causeLog);
+    }
     assert('git commit -am blocks', runHook('git commit -am x').decision, 'block');
     assert('git commit with pathspec blocks', runHook('git commit -m x tmp/other.py').decision, 'block');
     assert('git checkout main && git commit blocks', runHook('git checkout main && git commit -m x').decision, 'block');
@@ -1453,10 +1469,17 @@ try {
     cleanAll();
     unstageDummy();
     tddScratch.appendTracked('# just a note\n');
-    r = runHook('git commit -m x', { TDD_MANDATE_CONFIG: NO_MANDATE_CFG },
+    const tddCauseLog = path.join(os.tmpdir(), 'cause-timing-tdd-' + process.pid + '.jsonl');
+    r = runHook('git commit -m x', { TDD_MANDATE_CONFIG: NO_MANDATE_CFG, TIMING_LOG_PATH: tddCauseLog },
         { realMandate: true, input: { transcript_path: '' }, cwd: tddScratch.dir });
     assert('comment-only, no test, mandate on: blocked', r.decision, 'block');
     assertContains('...by the TDD gate', r.systemMessage || '', 'no_tests');
+    {
+        const end = fs.readFileSync(tddCauseLog, 'utf-8').trim().split('\n').map(l => JSON.parse(l))
+            .filter(e => e.event === 'hook.end').pop();
+        assert('a TDD block logs which verdict blocked', end.via + ' ' + end.detail, 'tdd-order no_tests');
+        fs.unlinkSync(tddCauseLog);
+    }
     assertFalse('...with no PASS marker', (tddScratch.readMarker() || '').startsWith('PASS'));
     assertFalse('...and no trivial-diff tag', (tddScratch.readMarker() || '').includes('trivial-diff'));
     tddScratch.unstageTracked();

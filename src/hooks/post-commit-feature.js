@@ -126,9 +126,13 @@ function main() {
     // the time this hook runs, whether or not those hooks were installed,
     // and its record is still due.
     const shape = commitCommand.classifyCommitCommand(input);
-    if (!shape.hasCommit || shape.amend) {
+    // Not a commit: no log line. This hook runs after every Bash command, and a
+    // line for each one filled the timing log's line cap within days, which cut
+    // short the window /sdlc:review-timing reports on.
+    if (!shape.hasCommit) return;
+    if (shape.amend) {
         timingLog.logEvent('feature.post_commit', {
-            hook: 'post-commit-feature', mode: shape.amend ? 'skip-amend' : 'skip-not-commit',
+            hook: 'post-commit-feature', mode: 'skip-amend',
             duration_ms: stop(),
         });
         return;

@@ -131,6 +131,14 @@ echo ""
 echo "Non-commit commands"
 out=$(CLAUDE_TOOL_INPUT='git status' node "$HOOK" 2>&1)
 assert_not_contains "git status -> no stderr message" "$out" "\[feature\]"
+# This hook runs after every Bash command. A line per command filled the timing
+# log's 10,000-line cap with noise, so /sdlc:review-timing saw less than its window.
+: > "$TIMING_LOG"
+CLAUDE_TOOL_INPUT='ls -la' node "$HOOK" >/dev/null 2>&1
+CLAUDE_TOOL_INPUT='git status' node "$HOOK" >/dev/null 2>&1
+assert_not_contains "a command that is not a commit writes no timing line" "lines=$(wc -l < "$TIMING_LOG" | tr -d ' ')" "lines=[1-9]"
+CLAUDE_TOOL_INPUT='git commit --amend --no-edit' node "$HOOK" >/dev/null 2>&1
+assert_file_contains "an amend still logs its skip" "$TIMING_LOG" '"mode":"skip-amend"'
 
 # --- Amend ---
 echo ""

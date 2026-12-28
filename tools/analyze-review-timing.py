@@ -1,8 +1,8 @@
 """Analyse the code review / TDD timing log.
 
 Reads ~/.claude/code-review-timing.jsonl (override with --log-path) and prints
-per-gate fast-path rates, expensive-phase percentiles, and per-repo hygiene
-check distributions.
+per-gate fast-path rates, the causes behind the blocks that record one,
+expensive-phase percentiles, and per-repo hygiene check distributions.
 
 Stdlib only — runnable from any conda env.
 """
@@ -33,6 +33,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument('--json', action='store_true',
                    help='Emit the aggregated report as JSON instead of text.')
     return p.parse_args()
+
+
+# A log whose first line is this much later than the window start is reported as short.
+LATE_START_HOURS = 24
 
 
 def default_log_path() -> Path:
@@ -87,6 +91,51 @@ def fmt_ms(ms: float | None) -> str:
     mins = int(ms // 60_000)
     secs = int((ms % 60_000) / 1000)
     return f'{mins}m {secs:02d}s'
+
+
+NOT_RECORDED = 'not recorded'
+# Gates whose hook.end carries a `detail`: the cause within the gate.
+CAUSE_VIAS = ('command-unreliable', 'command-directory-change', 'tdd-order')
+
+
+def block_causes(review_ends: list[dict]) -> list[dict]:
+    """Group the blocks that record a cause.
+
+    Args:
+        review_ends: the review hook's hook.end events.
+    Returns:
+        One row per (via, detail), most frequent first within a gate, each
+        with a count per agent. A line written before the fields existed
+        counts under 'not recorded'.
+    """
+    counts: Counter[tuple[str, str]] = Counter()
+    agents: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    for e in review_ends:
+        via = e.get('via')
+        if via not in CAUSE_VIAS:
+            continue
+        key = (via, e.get('detail') or NOT_RECORDED)
+        counts[key] += 1
+        agents[key][e.get('agent') or NOT_RECORDED] += 1
+    ordered = sorted(counts, key=lambda k: (CAUSE_VIAS.index(k[0]), -counts[k], k[1]))
+    return [
+        {'via': via, 'detail': detail, 'count': counts[(via, detail)],
+         'by_agent': dict(sorted(agents[(via, detail)].items()))}
+        for via, detail in ordered
+    ]
+
+
+def log_span(events: list[dict]) -> dict:
+    """Give the first and last timestamps among the events read.
+
+    Args:
+        events: the loaded events.
+    Returns:
+        {'first_ts', 'last_ts'} as the ISO strings logged, or None for each
+        when no event carries a timestamp.
+    """
+    stamps = sorted(e['ts'] for e in events if isinstance(e.get('ts'), str))
+    return {'first_ts': stamps[0] if stamps else None, 'last_ts': stamps[-1] if stamps else None}
 
 
 def summarise(events: list[dict]) -> dict:
@@ -169,6 +218,8 @@ def summarise(events: list[dict]) -> dict:
 
     return {
         'event_count': len(events),
+        'log_span': log_span(events),
+        'block_causes': block_causes(review_ends),
         'review_hook_runs': total_commits,
         'fast_path_hit_rate': (fast_hits / total_commits) if total_commits else None,
         'via_breakdown': [
@@ -203,8 +254,44 @@ def summarise(events: list[dict]) -> dict:
     }
 
 
-def print_report(report: dict) -> None:
+def fmt_ts(ts: str) -> str:
+    """Shorten a logged ISO timestamp to 'YYYY-MM-DD HH:MM'."""
+    return ts[:16].replace('T', ' ')
+
+
+def print_span(report: dict, since: datetime | None) -> None:
+    """Print the span the log covers, and say when it is shorter than the window.
+
+    Args:
+        report: the summarise() result.
+        since: the start of the window asked for, or None for all time.
+    """
+    span = report['log_span']
+    if not span['first_ts']:
+        return
+    print(f"Log covers: {fmt_ts(span['first_ts'])} to {fmt_ts(span['last_ts'])} UTC")
+    try:
+        first = datetime.fromisoformat(span['first_ts'].replace('Z', '+00:00'))
+    except ValueError:
+        return
+    if since is not None and first - since > timedelta(hours=LATE_START_HOURS):
+        print('  The log starts after the window does, so these figures cover less than '
+              'the window asked for. The log keeps its last 10,000 lines.')
+
+
+def print_causes(report: dict) -> None:
+    """Print the block causes, one line per cause."""
+    if not report['block_causes']:
+        return
+    print('\nBlocks by cause:')
+    for row in report['block_causes']:
+        who = ', '.join(f'{k}={v}' for k, v in row['by_agent'].items())
+        print(f"  {row['via']:<26}  {row['count']:>4}  {row['detail']}  {who}")
+
+
+def print_report(report: dict, since: datetime | None = None) -> None:
     print(f"Events in window: {report['event_count']}")
+    print_span(report, since)
     n = report['review_hook_runs']
     hit = report['fast_path_hit_rate']
     if n == 0:
@@ -218,6 +305,7 @@ def print_report(report: dict) -> None:
             p50 = fmt_ms(row.get('p50_ms'))
             p95 = fmt_ms(row.get('p95_ms'))
             print(f"  {row['via']:<30}  {row['count']:>4}  ({share:>5.1f}%)  p50 {p50:<6}  p95 {p95}")
+        print_causes(report)
 
     print('\nExpensive phases (when they fire):')
     ep = report['expensive_phases']
@@ -271,7 +359,7 @@ def main() -> int:
             header += f' — variant={args.variant}'
         print(header)
         print('=' * len(header))
-        print_report(report)
+        print_report(report, since)
     return 0
 
 

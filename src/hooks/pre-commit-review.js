@@ -82,6 +82,14 @@ const MARKER_MAX_AGE_MS = 10 * 60 * 1000;
 const BLOCK_MARKER_MAX_AGE_MS = 30 * 1000;
 const LOCK_MAX_AGE_MS = 5 * 60 * 1000;
 const FAST_PASS_LOG_MAX_LINES = 1000;
+// How long the coverage gate waits for the hygiene hook to refresh coverage.xml,
+// unless COV_WAIT_TIMEOUT_MS overrides it. This hook's timeout in hooks/hooks.json
+// must outlast it; src/test-plugin-layout.js checks the two against each other.
+const COV_WAIT_DEFAULT_MS = 120 * 1000;
+// The timing log's `detail` on a block: the cause in one line, short enough to group by.
+const LOG_DETAIL_MAX_CHARS = 80;
+// The timing log's `agent` when the hook did not fire inside a sub-agent.
+const AGENT_MAIN = 'main';
 // Ceiling for the code-only staged diff read. Node's execSync default is
 // 1 MiB, which a fixture-heavy commit overflowed in Sep 2026; the read threw,
 // was treated as an empty diff, and the commit was approved as trivial.
@@ -111,6 +119,11 @@ const { classifyDiff, matchesAnyGlob } = classifier;
 function approve() {
     console.log(JSON.stringify({ decision: 'approve' }));
     process.exit(0);
+}
+
+// Args: reason - a block reason. Returns: it on one line, cut to LOG_DETAIL_MAX_CHARS.
+function logDetail(reason) {
+    return String(reason || '').replace(/\s+/g, ' ').trim().slice(0, LOG_DETAIL_MAX_CHARS);
 }
 
 function isFileFresh(filePath, maxAge) {
@@ -986,16 +999,19 @@ function main() {
     const reviewOn = stepRead.states['review-gate'].on;
 
     const hookTimer = timingLog.timer();
-    const hookMeta = { hook: 'pre-commit-review' };
+    // `agent`: the sub-agent type the commit was run in, from the hook input, else
+    // "main". /sdlc:review-timing groups blocks by it.
+    const hookMeta = { hook: 'pre-commit-review', agent: hookData.agent_type || AGENT_MAIN };
     function endHook(decision, extra) {
         timingLog.logEvent('hook.end', { ...hookMeta, decision, total_ms: hookTimer(), ...(extra || {}) });
     }
     // The one way out on a block: the decision on stdout for the harness,
     // the hook.end event for the timing log, then exit. Lock and marker
     // writes stay at the call sites, since each check decides differently.
-    function block(via, reason, systemMessage) {
+    // `detail` is the cause within the gate, for the checks that have more than one.
+    function block(via, reason, systemMessage, detail) {
         console.log(JSON.stringify(hookOutput.deny(reason, systemMessage)));
-        endHook('block', { via });
+        endHook('block', detail ? { via, detail } : { via });
         process.exit(0);
     }
     timingLog.logEvent('hook.start', { ...hookMeta });
@@ -1007,7 +1023,7 @@ function main() {
     // and no marker: a retry with the same command shape must block again.
     if (shape.kind === 'unreliable') {
         block('command-unreliable', shape.reason,
-            commitCommand.blockMessage(shape.reason));
+            commitCommand.blockMessage(shape.reason), logDetail(shape.reason));
     }
 
     // Repository: not in one -> approve. "Could not tell" is not "not a
@@ -1018,7 +1034,7 @@ function main() {
     const cdReason = commitCommand.directoryChangeReason(shape.cds, process.cwd(), repo.toplevel);
     if (cdReason) {
         block('command-directory-change', cdReason,
-            commitCommand.blockMessage(cdReason));
+            commitCommand.blockMessage(cdReason), logDetail(cdReason));
     }
     if (repo.notARepo) { endHook('approve', { via: 'repo-none' }); approve(); }
     if (!repo.gitDir) {
@@ -1232,7 +1248,7 @@ function main() {
             'PRE_COMMIT_REVIEW: ' + reason + remedy +
                 ' To exempt this repository: touch .claude/tdd-mandate.disabled, or add it' +
                 ' to exempt_repos in ~/.claude/tdd-mandate.json. To switch the TDD gate off' +
-                ' everywhere, set steps.tdd off (' + cmd('steps') + ').');
+                ' everywhere, set steps.tdd off (' + cmd('steps') + ').', logDetail(tddGate.status));
     }
     // Review off, TDD passed: approve with no marker and no lock written.
     // With the review step off, a declared refactor is approved after the ref
@@ -1323,7 +1339,7 @@ function main() {
             const deferToHygiene = hygieneHasCovCheck(hygieneCfg);
             const waitTimer = timingLog.timer();
             if (deferToHygiene) {
-                const waitTimeoutMs = parseInt(process.env.COV_WAIT_TIMEOUT_MS || '120000', 10);
+                const waitTimeoutMs = parseInt(process.env.COV_WAIT_TIMEOUT_MS || String(COV_WAIT_DEFAULT_MS), 10);
                 const fresh = pollForFreshCoverage(coveragePath, newestStagedMtime, waitTimeoutMs);
                 timingLog.logEvent('regen.coverage', {
                     ...hookMeta,
@@ -1501,6 +1517,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+    COV_WAIT_DEFAULT_MS,
     briefPathList,
     ...classifier,
     SOURCE_EXTENSIONS,
