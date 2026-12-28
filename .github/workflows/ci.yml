@@ -35,7 +35,23 @@ jobs:
           git config --global user.email "ci@example.invalid"
           git config --global init.defaultBranch main
       - name: Run all suites
-        run: bash tools/run-tests.sh
+        shell: bash
+        run: bash tools/run-tests.sh | tee "$RUNNER_TEMP/suites.log"
+      # The runner prints only "not ok" for a failing .js suite. Rerun each
+      # failed file on its own so the log shows which assertion failed.
+      - name: Show the output of each failed suite
+        if: failure()
+        shell: bash
+        run: |
+          git --version
+          grep '^rc=[^0]' "$RUNNER_TEMP/suites.log" | while read -r _ file; do
+            echo "::group::$file"
+            case "$file" in
+              *.js) node "$file" 2>&1 | tail -n 120 ;;
+              *) bash "$file" 2>&1 | tail -n 120 ;;
+            esac
+            echo "::endgroup::"
+          done
 
   validate:
     runs-on: ubuntu-latest
