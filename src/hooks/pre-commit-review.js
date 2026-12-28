@@ -82,6 +82,10 @@ const MARKER_MAX_AGE_MS = 10 * 60 * 1000;
 const BLOCK_MARKER_MAX_AGE_MS = 30 * 1000;
 const LOCK_MAX_AGE_MS = 5 * 60 * 1000;
 const FAST_PASS_LOG_MAX_LINES = 1000;
+// How long the coverage gate waits for the hygiene hook to refresh coverage.xml,
+// unless COV_WAIT_TIMEOUT_MS overrides it. This hook's timeout in hooks/hooks.json
+// must outlast it; src/test-plugin-layout.js checks the two against each other.
+const COV_WAIT_DEFAULT_MS = 120 * 1000;
 // Ceiling for the code-only staged diff read. Node's execSync default is
 // 1 MiB, which a fixture-heavy commit overflowed in Sep 2026; the read threw,
 // was treated as an empty diff, and the commit was approved as trivial.
@@ -1323,7 +1327,7 @@ function main() {
             const deferToHygiene = hygieneHasCovCheck(hygieneCfg);
             const waitTimer = timingLog.timer();
             if (deferToHygiene) {
-                const waitTimeoutMs = parseInt(process.env.COV_WAIT_TIMEOUT_MS || '120000', 10);
+                const waitTimeoutMs = parseInt(process.env.COV_WAIT_TIMEOUT_MS || String(COV_WAIT_DEFAULT_MS), 10);
                 const fresh = pollForFreshCoverage(coveragePath, newestStagedMtime, waitTimeoutMs);
                 timingLog.logEvent('regen.coverage', {
                     ...hookMeta,
@@ -1501,6 +1505,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+    COV_WAIT_DEFAULT_MS,
     briefPathList,
     ...classifier,
     SOURCE_EXTENSIONS,

@@ -79,7 +79,11 @@ fi
 [ -n "$NODE_PID" ] && wait "$NODE_PID"
 
 PYTEST_RC=0
-if python3 -c "import pytest" 2>/dev/null; then
+if [ ! -d skills/plan-spec ]; then
+    # A ROOT without the plan-spec skill has no pytest suite. Running pytest on the
+    # missing path exits 4 and turned a green run red wherever pytest is installed.
+    :
+elif python3 -c "import pytest" 2>/dev/null; then
     python3 -m pytest -q skills/plan-spec > "$WORK/pytest.log" 2>&1
     PYTEST_RC=$?
     echo "rc=$PYTEST_RC python3 -m pytest skills/plan-spec" >> "$WORK/py.rc"

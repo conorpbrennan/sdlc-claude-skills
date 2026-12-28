@@ -1173,20 +1173,24 @@ and `CLAUDE.md`), which a plugin should not impose on its users. Its
 message also still points at the retired `install-skills.sh`.
 
 **Hook timeouts are seconds.** Claude Code reads `timeout` in `hooks/hooks.json`
-as seconds. A hook that times out does not block the tool call. It lets the call
-through. So a hung gate fails open after its timeout. The values are short
-(5 to 30 s) except `pre-commit-hygiene.js` (300 s, it runs ruff and pytest).
+as seconds. A hook that times out or crashes does not block the tool call, unless
+the hook sets `"onFailure": "block"`. The two gates that can run long set it:
+`pre-commit-review.js` (180 s) and `pre-commit-hygiene.js` (300 s, it runs ruff and
+pytest). On a timeout or crash they block the commit. The other hooks are short
+(5 to 15 s) and do not set it. A hung one still fails open after its timeout.
+`onFailure` needs Claude Code v2.1.295 or later. Not confirmed: what an older
+version does with the key. Assume it ignores it and the two gates fail open there.
 
-**The review gate can fail open on a slow coverage refresh.** `pre-commit-review.js`
-waits up to 120 s (`COV_WAIT_TIMEOUT_MS`) for the hygiene hook to refresh
-`coverage.xml`. Its own hook timeout in `hooks/hooks.json` is 30 s. If the wait
-runs past 30 s, Claude Code ends the hook and the call goes through. This is confirmed from
-the two values. It is not reproduced.
+**The review gate outlasts its coverage wait.** `pre-commit-review.js` waits up to
+120 s (`COV_WAIT_TIMEOUT_MS`) for the hygiene hook to refresh `coverage.xml`. Its
+hook timeout is 180 s. `src/test-plugin-layout.js` fails if the timeout drops below
+the wait plus 30 s. A `COV_WAIT_TIMEOUT_MS` set above 150 s can still outrun the
+hook. The commit is then blocked with a `timed out` message, not let through.
 
 **The hygiene example allows more time than its hook.** The example sets
 `timeoutMs` to 900000, which is 900 s for each check. The hook timeout for
 `pre-commit-hygiene.js` is 300 s. One slow check ends the hook at 300 s and the
-call goes through. Without `timeoutMs`, each check gets 180 s.
+commit is blocked. Without `timeoutMs`, each check gets 180 s.
 
 **The Sonar URL can come from the repo.** `sonar.url` and `sonar.projectKey` come
 from the repo's `.claude/sdlc-review.json` over the user file, and fall back to

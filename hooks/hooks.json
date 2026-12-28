@@ -54,7 +54,8 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/pre-commit-review.js\"",
-            "timeout": 30
+            "timeout": 180,
+            "onFailure": "block"
           },
           {
             "type": "command",
@@ -69,7 +70,8 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/pre-commit-hygiene.js\"",
-            "timeout": 300
+            "timeout": 300,
+            "onFailure": "block"
           },
           {
             "type": "command",
