@@ -144,6 +144,11 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/post-edit-complexity.js\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/post-edit-tdd-note.js\"",
+            "timeout": 5
           }
         ]
       },

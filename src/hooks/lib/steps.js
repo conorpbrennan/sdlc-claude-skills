@@ -49,7 +49,7 @@ const AREAS = Object.freeze({
     'branch-review': Object.freeze({ guard: false, steps: Object.freeze(['pre-pr-branch-review']) }),
     'commit-conventions': Object.freeze({ guard: true, steps: Object.freeze(['enforce-co-author', 'claude-attribution-note', 'post-commit-notify']) }),
     'conduct': Object.freeze({ guard: false, steps: Object.freeze(['rule-stop-hook', 'rule-reminder']) }),
-    'standalone': Object.freeze({ guard: false, steps: Object.freeze(['main-model', 'cache-ttl', 'session-instructions', 'marketplace-autoupdate', 'post-edit-complexity', 'code-shape-guidance']) }),
+    'standalone': Object.freeze({ guard: false, steps: Object.freeze(['main-model', 'cache-ttl', 'session-instructions', 'marketplace-autoupdate', 'post-edit-complexity', 'code-shape-guidance', 'tdd-edit-note']) }),
 });
 
 // Opt-in steps: their own hook reads this file; the resolver does not.

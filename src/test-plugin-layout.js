@@ -66,7 +66,7 @@ const EXPECTED_WIRING = {
             ],
         },
         { matcher: 'Read|Bash|Skill|Agent', hooks: [['command', 'orchestrator-mode.js', 5]] },
-        { matcher: 'Edit|Write|MultiEdit', hooks: [['command', 'post-edit-complexity.js', 10]] },
+        { matcher: 'Edit|Write|MultiEdit', hooks: [['command', 'post-edit-complexity.js', 10], ['command', 'post-edit-tdd-note.js', 5]] },
         { matcher: 'Read', hooks: [['command', 'read-trim.js', 10]] },
         { matcher: 'Agent|SendMessage|TaskStop', hooks: [['command', 'agent-ledger.js', 5]] },
     ],

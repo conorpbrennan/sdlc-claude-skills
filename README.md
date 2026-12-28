@@ -424,7 +424,7 @@ after a `TDD_GATE: FAIL`, before the rerun.
 | Command | Does |
 |---|---|
 | `/sdlc:commit-prep [--skip-tests]` | Runs ruff, the full pytest suite and coverage before you stage. Hygiene and review failures then come back in one round-trip. It sets `STAGED_PY` (one path per line) and `STAGED_PY_PKGS` from the working tree, in the shape the hygiene hook uses, for the configured checks. Never stages or commits. |
-| `/sdlc:review-timing [--days N] [--repo PATH] [--json]` | Shows the fast-path hit rate, a per-gate breakdown, and p50/p95 for coverage regen and diff-cover. |
+| `/sdlc:review-timing [--days N] [--repo PATH] [--json]` | Shows the fast-path hit rate, a per-gate breakdown, and p50/p95 for coverage regen and diff-cover. Under `Blocks by cause` it lists why each command-shape and TDD block fired and which agent ran the command. `Log covers` gives the span the log really holds. The log keeps its last 10,000 lines, so the span can be shorter than `--days`. |
 | `/sdlc:feature <slug>` / `/sdlc:feature list` | Recalls prior context for a feature branch. |
 | `/sdlc:feature-new <slug> "<requirement>" ["<criterion>" ...]` | Seeds or updates `features/<slug>.md`, including its 2–5 `## Acceptance` criteria. |
 | `/sdlc:orchestrate on\|off\|status` | Switches orchestrator mode. In this mode the main session dispatches sub-agents and does not edit source. See [Model steering](#model-steering). |
@@ -468,6 +468,7 @@ matching `PreToolUse` hooks in parallel.
 | `enforce-co-author.js` | PreToolUse | Attribution trailer |
 | `pre-commit-hygiene.js` | PreToolUse | ruff + targeted pytest in opted-in repos |
 | `post-edit-complexity.js` | PostToolUse (`Edit`, `Write`, `MultiEdit`) | In opted-in repos, reports over-limit functions on the lines an edit touched. Feedback only. See [post-edit-complexity](#post-edit-complexity) |
+| `post-edit-tdd-note.js` | PostToolUse (`Edit`, `Write`, `MultiEdit`) | Says at edit time that an implementation file was saved with no test change in the tree, and how to pass the TDD gate. Feedback only. Step `tdd-edit-note`. See [The edit-time note](#the-edit-time-note) |
 | `pre-pr-verify.js` | PreToolUse | On `gh pr create` in a repo listed in `verify-repos.json`: gives a notice (advisory, the default) or a block (enforce) when the verification is missing or stale |
 | `pre-pr-branch-review.js` | PreToolUse | On `gh pr create` in a repo listed in `branch-review-repos.json`: gives a notice (advisory, the default) or a block (enforce) when the branch review is missing, stale, empty or unreadable. It does the same when the base is unresolved (`no-base`) or HEAD is detached (`detached`) |
 | `post-commit-notify.js`, `claude-attribution-note.js`, `post-commit-feature.js` | PostToolUse | Notification, attribution note, sha-stamped feature history |
@@ -641,6 +642,36 @@ in any case (`CCF.TESTS/`), plural only. A bare rule swept in whole public APIs:
 KotlinPoet's `FileSpec`, `tensor_spec.py`. Calling production code a test is
 the fail-open direction. It moves the file out of the implementation set
 *and* into the test set, so a commit with no test stops being `no_tests`.
+
+### The edit-time note
+
+The TDD gate reads edit order from the session transcript. Once an implementation
+file is edited before its test, a commit that holds both is `code_first`, and
+nothing later in the session changes that. Told at the commit, Claude has built
+the change and must split it.
+
+`post-edit-tdd-note.js` says it at the edit. It runs PostToolUse on
+`Edit|Write|MultiEdit`, with a timeout of 5 s. It prints one note when all of
+these hold:
+
+- The saved file is implementation: code, not a test, not an exempt path.
+- No test file has an uncommitted change (`git status`, untracked files included).
+  A test that is only deleted does not count.
+- The `tdd-mandate` and `tdd-edit-note` steps are both on.
+- It has not printed yet in this session at this HEAD.
+
+The note names the file and gives both ways through: commit the test on its own
+first, or declare a refactor. The marker is `.git/.claude-tdd-edit-note` (session
+id and HEAD sha), so the note can print again after each commit. It is feedback
+only. It never blocks and always exits 0. When `git status` cannot be read it
+prints nothing.
+
+Known gaps:
+- It can print when the gate would pass. That happens when the test for this
+  change was first edited earlier in the session and committed since.
+- It does not print when an unrelated test already has an uncommitted change.
+- Not measured: how many `tdd-order` blocks it prevents. Compare the count in
+  `/sdlc:review-timing` before and after.
 
 ### Staging and committing are two commands
 
@@ -1104,6 +1135,7 @@ Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. The excep
 | `standalone` | no | `session-instructions` | None. |
 | `standalone` | no | `post-edit-complexity` | `/sdlc:steps off post-edit-complexity`. Opt-in: it runs only in repos listed in `~/.claude/hygiene-repos.json`, and prints a note for each over-limit function on the lines an edit touched. |
 | `standalone` | no | `code-shape-guidance` | `/sdlc:steps off code-shape-guidance`. Opt-in: the session-start hook adds a four-line complexity note only in repos listed in `~/.claude/hygiene-repos.json`. |
+| `standalone` | no | `tdd-edit-note` | `/sdlc:steps off tdd-edit-note`. Also off whenever `tdd-mandate` is off. It prints one note before each commit, after an implementation file is saved with no test change in the tree. |
 | Status line | n/a | the installed `statusLine` key | `/sdlc:statusline remove`, or edit `statusLine` out of `settings.json`. Not a `steps` block entry. |
 | Everything | n/a | the whole plugin | `/plugin disable sdlc@sdlc-claude-skills`. This switches off every hook, skill and command. |
 
