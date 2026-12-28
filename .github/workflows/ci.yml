@@ -38,7 +38,8 @@ jobs:
         shell: bash
         run: bash tools/run-tests.sh | tee "$RUNNER_TEMP/suites.log"
       # The runner prints only "not ok" for a failing .js suite. Rerun each
-      # failed file on its own so the log shows which assertion failed.
+      # failed file on its own so the log shows which assertion failed. Each
+      # rerun reads /dev/null, or it would swallow the rest of the list.
       - name: Show the output of each failed suite
         if: failure()
         shell: bash
@@ -47,8 +48,8 @@ jobs:
           grep '^rc=[^0]' "$RUNNER_TEMP/suites.log" | while read -r _ file; do
             echo "::group::$file"
             case "$file" in
-              *.js) node "$file" 2>&1 | tail -n 120 ;;
-              *) bash "$file" 2>&1 | tail -n 120 ;;
+              *.js) node "$file" < /dev/null 2>&1 | tail -n 120 ;;
+              *) bash "$file" < /dev/null 2>&1 | tail -n 120 ;;
             esac
             echo "::endgroup::"
           done
