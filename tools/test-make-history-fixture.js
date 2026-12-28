@@ -78,9 +78,12 @@ function testBuild() {
     const line = r.stdout.trim().split('\n');
     const printed = line.length === 1 && line[0] ? JSON.parse(line[0]) : {};
     ok('a: exit 0, one JSON line with dir, commits and head', r.status === 0 && printed.dir === dir && printed.commits === 4 && printed.head === git(dir, ['rev-parse', 'HEAD']), [r.status, r.stdout, r.stderr]);
-    const log = git(dir, ['log', '--first-parent', '--reverse', `--format=%aI${SEP}%cI${SEP}%s`]).split('\n');
-    const d = n => new Date((NOW - n * DAY) * 1000).toISOString().replace(/\.\d+Z$/, '+00:00');
-    ok('b: exact dates and subjects', log[0] === `${d(30)}${SEP}${d(30)}${SEP}add a` && log[1] === `${d(20)}${SEP}${d(20)}${SEP}fix: a` && log[2] === `2026-01-02T03:04:05+00:00${SEP}2026-01-02T03:04:05+00:00${SEP}Merge feat`, log);
+    // Dates are read as epoch seconds. The ISO form (%aI) prints UTC as "+00:00"
+    // on an older git and as "Z" on a newer one (seen on 2.56.1).
+    const log = git(dir, ['log', '--first-parent', '--reverse', `--format=%at${SEP}%ct${SEP}%s`]).split('\n');
+    const d = n => String(NOW - n * DAY);
+    const merged = String(Date.parse('2026-01-02T03:04:05Z') / 1000);
+    ok('b: exact dates and subjects', log[0] === `${d(30)}${SEP}${d(30)}${SEP}add a` && log[1] === `${d(20)}${SEP}${d(20)}${SEP}fix: a` && log[2] === `${merged}${SEP}${merged}${SEP}Merge feat`, log);
     ok('c: merge step gives two parents', git(dir, ['rev-list', '--parents', '-n1', 'HEAD']).split(' ').length === 3);
     ok('d: second commit to a path appends', fs.readFileSync(path.join(dir, 'a.txt'), 'utf8') === 'one\ntwo\n' && fs.existsSync(path.join(dir, 'sub', 'b.txt')));
     DATE_FORMS.forEach((form, i) => {
