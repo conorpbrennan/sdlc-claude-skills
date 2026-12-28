@@ -26,7 +26,8 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 const MARKER_NAME = '.claude-tdd-edit-note';
 const SESSION_UNKNOWN = 'nosession';
 const HEAD_UNBORN = 'unborn';
-const STATUS_ARGS = ['status', '--porcelain', '-z', '--untracked-files=all'];
+// --no-optional-locks: status must not rewrite the index under a parallel git command.
+const STATUS_ARGS = ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'];
 const HEAD_ARGS = ['rev-parse', '--verify', '-q', 'HEAD'];
 // `git status --porcelain` entry: two status letters, a space, then the path.
 const STATUS_PREFIX_LENGTH = 3;
@@ -66,11 +67,12 @@ function locateEdit(input) {
     const named = tddOrder.extractEventPath(input.tool_input);
     if (!named) return null;
     const file = path.resolve(input.cwd || process.cwd(), named);
-    const dir = path.dirname(file);
-    if (!fs.existsSync(dir)) return null;
+    if (!fs.existsSync(path.dirname(file))) return null;
+    // git reports the real toplevel, so the edited path must be resolved to match it.
+    const dir = fs.realpathSync(path.dirname(file));
     const repo = locateRepo(dir);
     if (!repo.gitDir) return null;
-    const rel = path.relative(repo.toplevel, file).replace(/\\/g, '/');
+    const rel = path.relative(repo.toplevel, path.join(dir, path.basename(file))).replace(/\\/g, '/');
     if (!rel || rel.startsWith('..')) return null;
     return { rel, toplevel: repo.toplevel, gitDir: path.resolve(dir, repo.gitDir) };
 }
@@ -99,16 +101,15 @@ function markerBody(input, toplevel) {
     return String(input.session_id || SESSION_UNKNOWN) + SEP + sha;
 }
 
-// Says whether any test file has an uncommitted change.
+// Lists the files with an uncommitted change.
 //
 // Args:
 //   toplevel: the repository root.
 // Returns:
-//   true or false, or null when git status could not be read.
-function testChangePending(toplevel) {
+//   repo-relative paths, or null when git status could not be read.
+function pendingPaths(toplevel) {
     const status = gitRead(STATUS_ARGS, { cwd: toplevel });
-    if (status.out === null) return null;
-    return changedPaths(status.out).some(tddOrder.isTestFile);
+    return status.out === null ? null : changedPaths(status.out);
 }
 
 // Args:
@@ -144,7 +145,9 @@ function decide(input) {
     try { seen = fs.readFileSync(marker, 'utf-8'); } catch (e) { /* no marker yet */ }
     if (seen === body) return null;
     // A read failure is not "no test change": say nothing when the answer is unknown.
-    if (testChangePending(edit.toplevel) !== false) return null;
+    // A file git status does not list (gitignored) is never committed: no note.
+    const pending = pendingPaths(edit.toplevel);
+    if (!pending || !pending.includes(edit.rel) || pending.some(tddOrder.isTestFile)) return null;
     try { fs.writeFileSync(marker, body); } catch (e) { /* the note may repeat; it never blocks */ }
     return { hookSpecificOutput: { hookEventName: EVENT, additionalContext: noteText(edit.rel) } };
 }

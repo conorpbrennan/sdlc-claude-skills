@@ -138,6 +138,9 @@ console.log('\nSilent cases (each row: no note, exit 0):');
         ['a repo that opted out of the mandate', w => {
             save(w, '.claude/tdd-mandate.disabled', ''); save(w, 'src/a.py'); return 'src/a.py';
         }],
+        ['a gitignored file edit', w => {
+            save(w, '.git/info/exclude', 'gen/\n'); save(w, 'gen/a.py'); return 'gen/a.py';
+        }],
     ];
     for (const [name, setUp, opts] of rows) {
         const w = world(opts);
@@ -145,6 +148,39 @@ console.log('\nSilent cases (each row: no note, exit 0):');
         const r = edit(w, rel);
         assert(name, [r.note, r.status], ['', 0]);
     }
+}
+
+console.log('\nA gitignored edit does not use up the note:');
+{
+    const w = world();
+    save(w, '.git/info/exclude', 'gen/\n');
+    save(w, 'gen/a.py');
+    edit(w, 'gen/a.py');
+    save(w, 'src/a.py');
+    assert('a later real edit still gets the note', edit(w, 'src/a.py').note.includes('src/a.py was edited'), true);
+}
+
+console.log('\nAn edit through a symlinked checkout:');
+{
+    const w = world();
+    const link = w.repo + '-link';
+    fs.symlinkSync(w.repo, link, 'junction');
+    save(w, 'src/a.py');
+    const r = edit(w, 'src/a.py', { cwd: link, tool_input: { file_path: path.join(link, 'src', 'a.py') } });
+    assert('the note names the file, repo-relative', r.note.includes('src/a.py was edited'), true);
+}
+
+console.log('\nThe hook leaves the index alone:');
+{
+    const w = world();
+    // A touched but unchanged file makes a plain `git status` rewrite the index.
+    const then = new Date('2000-01-01T00:00:00Z');
+    fs.utimesSync(path.join(w.repo, 'README.md'), then, then);
+    const index = path.join(w.repo, '.git', 'index');
+    const before = fs.readFileSync(index);
+    save(w, 'src/a.py');
+    assert('the note prints', edit(w, 'src/a.py').note !== '', true);
+    assert('.git/index is byte-for-byte unchanged', fs.readFileSync(index).equals(before), true);
 }
 
 console.log('\nA test that is only deleted does not count as a test change:');

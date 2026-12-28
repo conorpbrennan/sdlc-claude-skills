@@ -57,6 +57,13 @@ function resolveBash() {
 const BASH_EXEC = resolveBash();
 
 const MARKER_MAX_AGE_MS = 10 * 60 * 1000;
+// Total time for the whole hook. The checks run in sequence, so each one gets no
+// more than what is left. Must stay under this hook's timeout in hooks/hooks.json
+// (src/test-plugin-layout.js checks it), so the hook blocks with the check's name
+// before Claude Code kills it.
+const HOOK_DEADLINE_MS = 270 * 1000;
+// Test override. It can only shorten the deadline.
+const deadlineMs = Math.min(Number(process.env.HYGIENE_DEADLINE_MS) || HOOK_DEADLINE_MS, HOOK_DEADLINE_MS);
 // Allow test override via env var; production always uses ~/.claude/hygiene-repos.json
 const CONFIG_PATH = process.env.HYGIENE_REPOS_CONFIG || path.join(os.homedir(), '.claude', 'hygiene-repos.json');
 
@@ -231,29 +238,54 @@ const STAGED_PY_PKGS = pyCtx.pkgs.join(',');
 
 let failedCheck = null;
 let failureOutput = '';
+let pastDeadline = false;
+const durations = [];
 
 for (const check of checks) {
     const script = [setup, check.command].filter(Boolean).join(' && ');
     const checkTimer = timingLog.timer();
+    // process.uptime() counts from hook start. A timeout of 0 means none to spawnSync.
+    const remainingMs = Math.floor(deadlineMs - process.uptime() * 1000);
+    if (remainingMs < 1) {
+        failedCheck = check.name;
+        pastDeadline = true;
+        break;
+    }
     const result = spawnSync(BASH_EXEC, ['-c', 'set -euo pipefail; ' + script], {
         cwd: toplevel,
         encoding: 'utf-8',
-        timeout: timeoutMs,
+        timeout: Math.min(timeoutMs, remainingMs),
+        // A check that traps SIGTERM must not outlast the deadline.
+        killSignal: 'SIGKILL',
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, STAGED_PY, STAGED_PY_PKGS }
     });
     const success = !(result.status !== 0 || result.signal);
+    const durationMs = checkTimer();
+    durations.push(check.name + ' ' + Math.round(durationMs / 1000) + ' s');
     timingLog.logEvent('hygiene.check', {
         ...hookMeta,
         check: check.name,
-        duration_ms: checkTimer(),
+        duration_ms: durationMs,
         success,
     });
     if (!success) {
         failedCheck = check.name;
         failureOutput = (result.stderr || '') + (result.stdout || '');
+        pastDeadline = result.error?.code === 'ETIMEDOUT' && remainingMs <= timeoutMs;
         break;
     }
+}
+
+if (pastDeadline) {
+    endHook('block', { failed_check: failedCheck, via: 'deadline' });
+    block(
+        'Hygiene check timed out: ' + failedCheck,
+        'PRE_COMMIT_HYGIENE: ' + failedCheck + ' was still running or not yet started when the ' +
+        'total deadline of ' + Math.round(deadlineMs / 1000) + ' s for all checks passed. ' +
+        'Time per check: ' + (durations.join(', ') || 'none ran') + '. Speed up the slow check, ' +
+        'then retry.'
+    );
 }
 
 if (failedCheck) {

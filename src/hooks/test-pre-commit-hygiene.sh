@@ -741,6 +741,41 @@ OUT=$(run_hook "$TMPROOT/cfg-drift.json" "$DREPO" "git commit -m test")
 check "lockDrift plus a failing check still blocks" "$OUT" "block"
 
 # ---------------------------------------------------------------------------
+# Total deadline: checks run in sequence inside one hook timeout, so each check
+# gets no more than the time left. HYGIENE_DEADLINE_MS shortens the deadline.
+# Rows: name|first check|second check|substrings the block must hold (';'-split)
+# ---------------------------------------------------------------------------
+DLREPO="$TMPROOT/deadline-repo"
+git init -q "$DLREPO"
+printf 'file\n' > "$DLREPO/a.txt"
+git -C "$DLREPO" add a.txt
+DLTOP="$(git -C "$DLREPO" rev-parse --show-toplevel)"
+while IFS='|' read -r dname first second wants; do
+    DCFG="$TMPROOT/deadline.json"
+    rm -f "$DLREPO/.git/.claude-last-hygiene"
+    printf '{"version":1,"repos":{"%s":{"checks":[{"name":"first-check","command":"%s"},{"name":"second-check","command":"%s"}],"timeoutMs":60000}}}' \
+        "$DLTOP" "$first" "$second" > "$DCFG"
+    START_S=$SECONDS
+    DOUT=$(HYGIENE_DEADLINE_MS=3000 run_hook "$DCFG" "$DLREPO" "git commit -m test")
+    TOOK=$((SECONDS - START_S))
+    check "deadline: $dname -> block" "$DOUT" "block"
+    MISSING=""
+    IFS=';' read -r -a WANT <<<"$wants"
+    for w in "${WANT[@]}"; do grep -qF -- "$w" <<<"$DOUT" || MISSING="$MISSING [$w]"; done
+    if [ -z "$MISSING" ] && [ "$TOOK" -lt 15 ]; then
+        echo "PASS: deadline: $dname names the slow check in time"
+        PASS=$((PASS + 1))
+    else
+        echo "FAIL: deadline: $dname (took ${TOOK}s, missing:$MISSING)"
+        echo "  Got: $DOUT"
+        FAIL=$((FAIL + 1))
+    fi
+done <<'ROWS'
+a later check is cut off|sleep 1|sleep 30|second-check was still running;total deadline;first-check 1
+one slow check is cut off|sleep 30|true|first-check was still running;total deadline
+ROWS
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 echo ""

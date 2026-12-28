@@ -1208,10 +1208,14 @@ message also still points at the retired `install-skills.sh`.
 as seconds. A hook that times out or crashes does not block the tool call, unless
 the hook sets `"onFailure": "block"`. The two gates that can run long set it:
 `pre-commit-review.js` (180 s) and `pre-commit-hygiene.js` (300 s, it runs ruff and
-pytest). On a timeout or crash they block the commit. The other hooks are short
-(5 to 15 s) and do not set it. A hung one still fails open after its timeout.
-`onFailure` needs Claude Code v2.1.295 or later. Not confirmed: what an older
-version does with the key. Assume it ignores it and the two gates fail open there.
+pytest). Both match every Bash command, not only commits. A timeout hits only
+commits, because both gates exit early on any other command. A crash (missing
+plugin directory, missing `node`, syntax error) blocks every Bash command. To
+recover, run `/plugin disable sdlc@sdlc-claude-skills`, or restart Claude Code
+after an update. The other hooks are short (5 to 15 s) and do not set it. A hung
+one still fails open after its timeout. `onFailure` needs Claude Code v2.1.295 or
+later. Not confirmed: what an older version does with the key. Assume it ignores
+it and the two gates fail open there.
 
 **The review gate outlasts its coverage wait.** `pre-commit-review.js` waits up to
 120 s (`COV_WAIT_TIMEOUT_MS`) for the hygiene hook to refresh `coverage.xml`. Its
@@ -1219,10 +1223,12 @@ hook timeout is 180 s. `src/test-plugin-layout.js` fails if the timeout drops be
 the wait plus 30 s. A `COV_WAIT_TIMEOUT_MS` set above 150 s can still outrun the
 hook. The commit is then blocked with a `timed out` message, not let through.
 
-**The hygiene example allows more time than its hook.** The example sets
-`timeoutMs` to 900000, which is 900 s for each check. The hook timeout for
-`pre-commit-hygiene.js` is 300 s. One slow check ends the hook at 300 s and the
-commit is blocked. Without `timeoutMs`, each check gets 180 s.
+**The hygiene checks share one deadline.** `pre-commit-hygiene.js` runs its checks
+in sequence and gives all of them 270 s in total, under its 300 s hook timeout.
+Each check gets its `timeoutMs` (180 s if unset, 240 s in the example) or the time
+left, whichever is less. When the total runs out, the commit is blocked with the
+name of the check and the time each check took. A retry runs every check again,
+so checks that need more than 270 s together block every time.
 
 **The Sonar URL can come from the repo.** `sonar.url` and `sonar.projectKey` come
 from the repo's `.claude/sdlc-review.json` over the user file, and fall back to

@@ -22,6 +22,8 @@ const INSTRUCTIONS_TIMEOUT = 5;  // seconds
 const FAIL_CLOSED_GATES = ['pre-commit-review.js', 'pre-commit-hygiene.js'];
 // Seconds the review hook needs after its coverage wait ends (diff-cover, the block message).
 const COV_WAIT_MARGIN_SECONDS = 30;
+// Seconds the hygiene hook's total deadline must leave under its hook timeout.
+const HYGIENE_MARGIN_SECONDS = 30;
 const { COV_WAIT_DEFAULT_MS } = require('./hooks/pre-commit-review.js');
 
 // The wiring hooks/hooks.json must carry, frozen here so the check needs no
@@ -200,6 +202,13 @@ if (hooksByEvent) {
     assert('the coverage wait default is a whole number of seconds', Number.isInteger(covWaitSeconds) && covWaitSeconds > 0, true);
     assert(`pre-commit-review.js timeout outlasts the ${covWaitSeconds} s coverage wait by ${COV_WAIT_MARGIN_SECONDS} s`,
         gate('pre-commit-review.js')[2] >= covWaitSeconds + COV_WAIT_MARGIN_SECONDS, true);
+    // The hygiene hook runs its checks in sequence under one total deadline. It
+    // must block by itself before the hook timeout does. The hook reads stdin
+    // when required, so the constant is read from its source.
+    const hygiene = fs.readFileSync(path.join(ROOT, 'src', 'hooks', 'pre-commit-hygiene.js'), 'utf-8');
+    const deadline = /^const HOOK_DEADLINE_MS = (\d+) \* 1000;$/m.exec(hygiene);
+    assert(`pre-commit-hygiene.js timeout outlasts its total deadline by ${HYGIENE_MARGIN_SECONDS} s`,
+        deadline !== null && gate('pre-commit-hygiene.js')[2] >= Number(deadline[1]) + HYGIENE_MARGIN_SECONDS, true);
 } else {
     assert('wiring comparable (hooks.json parsed)', false, true);
 }

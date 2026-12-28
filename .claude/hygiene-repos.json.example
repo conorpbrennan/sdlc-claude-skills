@@ -36,7 +36,7 @@
       "lockDrift": [
         { "lock": "reporting-data-services/uv.lock", "venv": "reporting-data-services/.venv", "packages": ["qdspy"] }
       ],
-      "timeoutMs": 900000
+      "timeoutMs": 240000
     }
   }
 }
