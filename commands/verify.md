@@ -57,33 +57,44 @@ None.
      are. Deferred criteria are listed in the final message, with their
      reasons, never hidden.
    - Exit 2: show the stderr text and stop.
-4. Dispatch ONE `sdlc:verifier` sub-agent (`subagent_type:
+4. Check for a full-suite run you can reuse. Resolve `suite-stamp.js` the
+   same way as the fixture script (under `tools/`). Write the full test
+   command, with coverage, to a file in the session scratchpad: the repo's
+   own full command (for a Python repo
+   `XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist worksteal' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD --cov --cov-branch --cov-report=xml -q`).
+   If a plan names a full-suite command, use it character for character.
+   Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background.
+   Then run `node <suite-stamp> check --cmd-file <file>`. Exit 0 means that
+   command already passed on this exact tree, with the same `coverage.xml`.
+   Exit 1 means it has to run. Exit 2: show the stderr text and stop.
+5. Dispatch ONE `sdlc:verifier` sub-agent (`subagent_type:
    "sdlc:verifier"`). Its prompt carries the feature record path, the
    requirement, the acceptance criteria copied verbatim from the record
    with their numbers, and the HEAD sha (`git rev-parse HEAD`). Add
    nothing that rewords, summarises or reorders the criteria. The one
    addition is a precondition line, after the criteria and outside the
-   numbering: run the full test suite with coverage first, using the
-   repo's own full command (for a Python repo
-   `XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist worksteal' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD --cov --cov-branch --cov-report=xml -q`), and report a failing
-   suite as `VERIFY_GATE: FAIL`. The per-commit hygiene gate runs only the
+   numbering. When step 4 exited 0, quote its `REUSE:` line and say the full
+   suite is already green on this tree and is not to be run again. Otherwise
+   say: run `node <suite-stamp> run --cmd-file <file>` first, and report a
+   failing suite as `VERIFY_GATE: FAIL`. If it prints `SLOW:`, say so in
+   SUMMARY; it does not fail the run. The per-commit hygiene gate runs only the
    tests that match the staged modules (hygiene pytest cost 436 min/week on
-   19 Oct 2026, 22 min per commit in one large worktree), so this is the
-   one place the whole suite runs before the PR. The second permitted
+   19 Oct 2026, 22 min per commit in one large worktree), so this is where
+   the whole suite is proven before the PR. The second permitted
    addition, after the precondition line and also outside the numbering,
    is one line giving the resolved fixture script path and saying that
    scratch repositories with dated commits may only be built with it (or
    that no fixture script is available).
-5. Write the sub-agent's report verbatim, with the Write tool, to a file in
+6. Write the sub-agent's report verbatim, with the Write tool, to a file in
    the session scratchpad. Do not edit it.
-6. Run `node <recorder> --report <file>` and show its output.
-7. On FAIL (exit 1), list the FAIL and UNVERIFIED rows and stop.
+7. Run `node <recorder> --report <file>` and show its output.
+8. On FAIL (exit 1), list the FAIL and UNVERIFIED rows and stop.
    On a refusal (exit 2), show the reason and stop.
-8. On PASS, say the feature record changed. To ship the evidence with the
+9. On PASS, say the feature record changed. To ship the evidence with the
    PR, the user stages the record and commits it as two separate
    commands. Committing it keeps the verification marker fresh, because the
    marker ignores feature records.
-9. Never commit, never push and never open the PR on the user's behalf.
+10. Never commit, never push and never open the PR on the user's behalf.
 
 ## Constraints
 

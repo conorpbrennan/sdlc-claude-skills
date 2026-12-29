@@ -1,0 +1,178 @@
+// Tests for tools/suite-stamp.js: a green suite run is reused only while the
+// working tree, the command and coverage.xml are all unchanged.
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const { execFileSync, spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { isolateGitEnv } = require('../src/hooks/lib/isolate-git-env.js');
+
+isolateGitEnv();
+
+const TOOL = path.join(__dirname, 'suite-stamp.js');
+const CMD = 'echo ran >> "$RUNS"';
+
+// Returns: { dir, runs, git } - a scratch repository with one commit, and the
+//   file the suite command appends to (outside the repository).
+function makeRepo() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-stamp-'));
+    const dir = path.join(root, 'repo');
+    fs.mkdirSync(path.join(dir, 'features'), { recursive: true });
+    const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
+    git('init', '-q');
+    git('config', 'user.email', 't@example.com');
+    git('config', 'user.name', 't');
+    fs.writeFileSync(path.join(dir, 'app.py'), 'x = 1\n');
+    fs.writeFileSync(path.join(dir, 'features', 'f.md'), 'record\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'init');
+    return { dir, runs: path.join(root, 'runs'), git };
+}
+
+function tool(repo, args, env) {
+    return spawnSync('node', [TOOL, ...args], {
+        cwd: repo.dir, encoding: 'utf-8', env: { ...process.env, RUNS: repo.runs, ...env },
+    });
+}
+
+// Runs `run` or `check` on a command, which travels in a file outside the repo.
+function suite(repo, mode, command, env) {
+    const file = path.join(path.dirname(repo.runs), 'cmd');
+    fs.writeFileSync(file, command + '\n');
+    return tool(repo, [mode, '--cmd-file', file], env);
+}
+
+const write = (repo, rel, body) => fs.writeFileSync(path.join(repo.dir, rel), body);
+
+test('check after a green run, by what changed since', () => {
+    const rows = [
+        ['nothing', () => {}, 0],
+        ['feature record edited', (r) => write(r, 'features/f.md', 'new\n'), 0],
+        ['change committed unchanged', (r) => r.git('commit', '-q', '--allow-empty', '-m', 'e'), 0],
+        ['tracked file edited', (r) => write(r, 'app.py', 'x = 2\n'), 1],
+        ['untracked file added', (r) => write(r, 'new.py', 'y = 1\n'), 1],
+        ['coverage.xml rewritten', (r) => write(r, 'coverage.xml', '<partial/>\n'), 1],
+    ];
+    for (const [name, change, expected] of rows) {
+        const repo = makeRepo();
+        write(repo, 'coverage.xml', '<full/>\n');
+        assert.strictEqual(suite(repo, 'run', CMD).status, 0, name);
+        change(repo);
+        assert.strictEqual(suite(repo, 'check', CMD).status, expected, name);
+    }
+});
+
+test('runs that must not be reusable', () => {
+    const rows = [
+        ['failing command', 'exit 3', 3],
+        ['failing command in a pipe', 'false | tail -1', 1],
+        ['earlier command fails', 'false; true', 1],
+        ['run that changes the tree', 'echo x > made.py', 0],
+    ];
+    for (const [name, cmd, rc] of rows) {
+        const repo = makeRepo();
+        assert.strictEqual(suite(repo, 'run', cmd).status, rc, name);
+        assert.strictEqual(suite(repo, 'check', cmd).status, 1, name);
+    }
+});
+
+test('a red run drops the earlier green stamp', () => {
+    const repo = makeRepo();
+    const cmd = 'test ! -e "$RUNS.fail"';
+    assert.strictEqual(suite(repo, 'run', cmd).status, 0);
+    fs.writeFileSync(repo.runs + '.fail', 'x');
+    assert.strictEqual(suite(repo, 'run', cmd).status, 1);
+    assert.strictEqual(suite(repo, 'check', cmd).status, 1);
+});
+
+test('a killed run leaves no earlier green stamp behind', () => {
+    const repo = makeRepo();
+    const cmd = 'if [ -e "$RUNS.kill" ]; then kill -9 $PPID; fi';
+    assert.strictEqual(suite(repo, 'run', cmd).status, 0);
+    fs.writeFileSync(repo.runs + '.kill', 'x');
+    assert.strictEqual(suite(repo, 'run', cmd).signal, 'SIGKILL');
+    assert.strictEqual(suite(repo, 'check', cmd).status, 1);
+});
+
+// Git re-reads a same-size file only while its mtime is not older than the
+// index's, so the scratch index has to keep the real index's mtime.
+test('a same-size edit in the same second as the index write is seen', () => {
+    const repo = makeRepo();
+    const when = new Date('2026-01-01T00:00:00Z');
+    const app = path.join(repo.dir, 'app.py');
+    repo.git('config', 'core.trustctime', 'false');
+    fs.utimesSync(app, when, when);
+    repo.git('add', 'app.py');
+    fs.utimesSync(path.join(repo.dir, '.git', 'index'), when, when);
+    assert.strictEqual(suite(repo, 'run', CMD).status, 0);
+    write(repo, 'app.py', 'x = 9\n');
+    fs.utimesSync(app, when, when);
+    assert.strictEqual(suite(repo, 'check', CMD).status, 1);
+});
+
+test('submodules that cannot be checked mean no stamp, not an error', () => {
+    const repo = makeRepo();
+    const head = repo.git('rev-parse', 'HEAD').toString().trim();
+    fs.mkdirSync(path.join(repo.dir, 'sm'));
+    repo.git('update-index', '--add', '--cacheinfo', `160000,${head},sm`);
+    const r = suite(repo, 'run', CMD);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stderr, /not stamped, submodules cannot be checked/);
+    assert.strictEqual(suite(repo, 'check', CMD).status, 1);
+});
+
+test('a submodule with uncommitted work is neither stamped nor reused', () => {
+    for (const rel of ['app.py', 'new.py']) {
+        const sub = makeRepo();
+        const repo = makeRepo();
+        repo.git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub.dir, 'sm');
+        repo.git('commit', '-q', '-m', 'add sm');
+        assert.strictEqual(suite(repo, 'run', CMD).status, 0, rel);
+        assert.strictEqual(suite(repo, 'check', CMD).status, 0, rel);
+        write(repo, path.join('sm', rel), 'z = 3\n');
+        assert.match(suite(repo, 'check', CMD).stdout, /submodule has uncommitted/, rel);
+        assert.match(suite(repo, 'run', CMD).stderr, /not stamped/, rel);
+    }
+});
+
+test('a stamp is for one command, expires, and leaves the index alone', () => {
+    const repo = makeRepo();
+    write(repo, 'new.py', 'y = 1\n');
+    const before = repo.git('status', '--porcelain').toString();
+    suite(repo, 'run', CMD);
+    assert.strictEqual(repo.git('status', '--porcelain').toString(), before);
+    assert.strictEqual(suite(repo, 'check', CMD + ' -v').status, 1);
+    const file = path.join(repo.dir, '.git', '.claude-suite-stamps.json');
+    const stamps = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    for (const s of Object.values(stamps)) s.at -= 61 * 60 * 1000;
+    fs.writeFileSync(file, JSON.stringify(stamps));
+    assert.match(suite(repo, 'check', CMD).stdout, /older than 60 minutes/);
+});
+
+test('a run over the slow limit warns and still passes', () => {
+    const rows = [[0, /SLOW: the suite took/], [3600, /^(?![\s\S]*SLOW)/]];
+    for (const [limit, stderr] of rows) {
+        const repo = makeRepo();
+        const r = suite(repo, 'run', CMD, { SUITE_SLOW_SECONDS: String(limit) });
+        assert.strictEqual(r.status, 0, r.stderr);
+        assert.match(r.stderr, stderr);
+    }
+});
+
+test('the command comes from --cmd-file, quotes intact; anything else exits 2', () => {
+    const repo = makeRepo();
+    assert.strictEqual(suite(repo, 'run', 'echo \'a b\' >> "$RUNS"').status, 0);
+    assert.strictEqual(fs.readFileSync(repo.runs, 'utf-8'), 'a b\n');
+    for (const args of [[], ['run'], ['run', '--', CMD], ['bogus', '--cmd-file', 'x']]) {
+        assert.strictEqual(tool(repo, args).status, 2, args.join(' '));
+    }
+    // bash -e lets `false && true` on one line pass on to the next, so one line only.
+    for (const mode of ['run', 'check']) {
+        const r = suite(repo, mode, 'false && true\ntrue');
+        assert.strictEqual(r.status, 2, mode);
+        assert.match(r.stderr, /one line/, mode);
+    }
+});

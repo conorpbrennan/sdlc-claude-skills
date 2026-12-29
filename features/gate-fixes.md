@@ -19,4 +19,12 @@
 
 ## History
 
-<!-- populated on commit -->
+- 2026-12-28 `d952ca0` — Fix five review findings on the gate branch
+  - .claude-plugin/plugin.json
+  - .claude/hygiene-repos.json.example
+  - README.md
+  - src/hooks/post-edit-tdd-note.js
+  - src/hooks/pre-commit-hygiene.js
+  - src/hooks/test-post-edit-tdd-note.js
+  - src/hooks/test-pre-commit-hygiene.sh
+  - src/test-plugin-layout.js

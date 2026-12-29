@@ -215,6 +215,10 @@ Per step:
    step per phase. Never absorb the work into the step that provoked it
    (§17).
 8. **Close the step against §18.1's five conditions**, then the next.
+9. **Do not rerun a green suite.** Before running the plan's full-suite
+   command yourself, run `node <suite-stamp> check --cmd-file <file>`
+   (§16, "Running the full suite"). Exit 0 is the result: quote its line and
+   do not run the suite.
 
 Running a plan puts the main session in **orchestrator mode** (the
 `orchestrator-mode` hook; §7). It denies main-session edits outside handoffs,
