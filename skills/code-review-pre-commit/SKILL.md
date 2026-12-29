@@ -81,6 +81,11 @@ timing log (`source=override`).
 The staged diff (`git diff --cached -U10`). If files are named, only their
 staged portions. The reviewer reads the containing function around each
 hunk and nothing more, per its own definition.
+
+When the hook's message says the commit before this one is a tests-only commit
+and gives a `git show <sha>` command, that commit had no review of its own
+(`deferTestsOnlyReview`). Put the command in the reviewer's brief and say the
+tests it adds are in scope. The marker still covers the staged diff only.
 </scope>
 
 <rounds>

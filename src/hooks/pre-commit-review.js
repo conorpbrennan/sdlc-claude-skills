@@ -30,6 +30,10 @@
 //   classifier         -> approve a diff whose every changed line is blank or
 //                         a whole comment (or, opt-in, a few non-trivial lines
 //                         confined to presentational paths); writes the marker.
+//   tests-only         -> opt-in (deferTestsOnlyReview, user file only): approve
+//                         a commit whose staged code is only test files that
+//                         add test code. The review of the next commit is
+//                         told to read it. Writes the marker.
 //   coverage           -> Python repos with coverage.xml: approve when
 //                         diff-cover and branch thresholds are met; block
 //                         with a gap-patching message when they are not;
@@ -90,6 +94,8 @@ const COV_WAIT_DEFAULT_MS = 120 * 1000;
 const LOG_DETAIL_MAX_CHARS = 80;
 // The timing log's `agent` when the hook did not fire inside a sub-agent.
 const AGENT_MAIN = 'main';
+// The gate name, and marker tag, of a tests-only commit approved with no review.
+const VIA_TESTS_ONLY_DEFERRED = 'tests-only-deferred';
 // The timing log's `detail` on a review-required block (markerStateForLog).
 const MARKER_STATE = Object.freeze({
     NONE: 'no-marker',
@@ -803,6 +809,42 @@ function priorCommitIsTestOnly(isAmend, toplevel) {
     return tddOrder.isTestOnlyCommit(paths, readTestDiff([parent, commit], testPaths, cwd).text);
 }
 
+// Is the staged commit tests-only: at least one test path, no implementation
+// path, and a staged test diff that adds test code (tddOrder.isTestOnlyCommit,
+// the rule priorCommitIsTestOnly applies to HEAD)? Any read that fails answers
+// false, which leaves the review standing.
+//
+// Args:
+//   toplevel: the repository's toplevel, where repo-relative paths resolve.
+// Returns:
+//   boolean.
+function stagedIsTestsOnly(toplevel) {
+    const paths = getAllStagedPaths();
+    if (paths === null) return false;
+    const testPaths = paths.filter(tddOrder.isTestFile);
+    if (testPaths.length === 0) return false;
+    return tddOrder.isTestOnlyCommit(paths, readStagedTestDiff(testPaths, false, toplevel).text);
+}
+
+// The line that tells a review to read the tests-only commit before this one.
+// With deferTestsOnlyReview on, that commit passed with no review of its own.
+// Only the commit directly before is named, as in priorCommitIsTestOnly.
+//
+// Args:
+//   isAmend: the command amends HEAD, so the commit before is HEAD~1.
+//   toplevel: the repository's toplevel.
+// Returns:
+//   the line with a trailing space, or '' when the commit before is not tests-only.
+function deferredTestsLine(isAmend, toplevel) {
+    if (!priorCommitIsTestOnly(isAmend, toplevel)) return '';
+    const rev = isAmend ? 'HEAD~1' : 'HEAD';
+    const short = gitRead.gitRead(['rev-parse', '--short', rev], { cwd: toplevel || undefined });
+    const sha = short.out && short.out.trim() ? short.out.trim() : rev;
+    return 'The commit before this one (' + sha + ') is a tests-only commit, which ' +
+        reviewConfig.DEFER_TESTS_ONLY_KEY + ' lets through with no review of its own. ' +
+        'Have the reviewer read it too: git show ' + sha + '. ';
+}
+
 // Does `name` occur in `text` as a whole word (not inside a longer identifier)?
 //
 // Args:
@@ -1343,6 +1385,22 @@ function main() {
         }
     }
 
+    // Tests-only deferral, opt-in. A commit whose staged code is only test files
+    // that add test code is approved with no review of its own: a test-first
+    // change is two commits, and reviewing each cost two full reviews. The
+    // review of the next commit is told to read this one (deferredTestsLine).
+    // It needs a diff the classifier can read, like the fast path above, and it
+    // never applies to an amend, which rewrites a commit that may hold more.
+    const deferTestsOnly = reviewConfig.resolveDeferTestsOnly({ repoRoot: toplevel }).enabled;
+    const diffReadable = diffRead.text !== null && codeFiles.every(classifierUnderstands);
+    if (deferTestsOnly && diffReadable && tddAllowsFastPath && !shape.amend && stagedIsTestsOnly(toplevel)) {
+        writeMarker(MARKER_FILE, diffHash, covHash, VIA_TESTS_ONLY_DEFERRED);
+        appendFastPassLog(gitDir, VIA_TESTS_ONLY_DEFERRED, (diffHash || '').slice(0, 8), codeFiles.length);
+        endHook('approve', { via: VIA_TESTS_ONLY_DEFERRED });
+        approve();
+    }
+    const deferredLine = deferTestsOnly ? deferredTestsLine(!!shape.amend, toplevel) : '';
+
     // Coverage: hook-level threshold check (Python only, coverage.xml must exist).
     // Passes if diff-cover exits 0 AND per-file branch coverage on staged
     // files meets the policy threshold AND coverage.xml is fresher than any
@@ -1524,7 +1582,7 @@ function main() {
 
     // Review required: nothing above approved. Write the lock and say how to proceed.
     timingLog.logEvent('review.requested', { ...hookMeta, via: 'review-required' });
-    writeLock(LOCK_FILE, diffHash, fastPathSkipNote + declaredRefactorLine(tddGate));
+    writeLock(LOCK_FILE, diffHash, fastPathSkipNote + deferredLine + declaredRefactorLine(tddGate));
     const fileList = codeFiles.map(sanitizePath).join(', ');
     let reason;
     if (markerFresh && markerBody === '') {
@@ -1542,7 +1600,7 @@ function main() {
     writeBlockMarker(MARKER_FILE, diffHash, coveragePath, 'review-required: ' + reason.split('\n')[0].slice(0, 120));
     block('review-required', reason,
         'PRE_COMMIT_REVIEW: ' + fastPathSkipNote + 'Run ' + REVIEW_CMD + ' --fresh on the ' +
-        'staged files: ' + fileList + semanticNote + '. ' + declaredRefactorLine(tddGate) + testsAddedLine(diffRead.text, policy.max_tests_per_commit) + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
+        'staged files: ' + fileList + semanticNote + '. ' + deferredLine + declaredRefactorLine(tddGate) + testsAddedLine(diffRead.text, policy.max_tests_per_commit) + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
         ' On TDD_GATE: PASS run exactly: ' + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
         TAG_NOTE + '. On TDD_GATE: FAIL do not write the marker. Either way, record the round by running ' +
         'exactly: ' + TIMING_CMD + ' (fill in the placeholders).',

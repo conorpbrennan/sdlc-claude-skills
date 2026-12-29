@@ -33,6 +33,7 @@ const FABLE_MODES = Object.freeze({ AUTO: 'auto', ON: 'on', OFF: 'off' });
 
 const CONTEXT_THRESHOLD_KEY = 'contextThreshold';
 const CONTEXT_AUTOMATION_KEY = 'contextAutomation';
+const DEFER_TESTS_ONLY_KEY = 'deferTestsOnlyReview';
 const THRESHOLD_MODES = Object.freeze({ PERCENT: 'percent', TOKENS: 'tokens', OFF: 'off' });
 const MIN_THRESHOLD_TOKENS = 10000;
 const DEFAULT_CONTEXT_THRESHOLD = '20%';
@@ -48,6 +49,7 @@ const DEFAULT_MAX_ROUNDS = 3;
 const DEFAULTS = {
     contextThreshold: DEFAULT_CONTEXT_THRESHOLD,
     contextAutomation: true,
+    deferTestsOnlyReview: false,
     fableAccess: FABLE_MODES.AUTO,
     round1: 'sonnet',
     round2: 'opus',
@@ -364,6 +366,32 @@ function resolveFableAccess({ repoRoot } = {}) {
         warnings.push(`${user.path}: ${FABLE_ACCESS_KEY} ${JSON.stringify(v)} is not valid; ignored`);
     }
     return { mode: DEFAULTS.fableAccess, source: 'default', warnings };
+}
+
+// Whether a tests-only commit passes the review gate with no review of its own
+// (pre-commit-review.js defers it to the review of the commit that follows). Off
+// by default. Read from the user file only: it loosens a guard, and a cloned repo
+// must not switch a review off, as for the guard areas in steps.js. Never throws.
+//
+// Args:
+//   repoRoot: Repository root; its file is read only to warn that its
+//     deferTestsOnlyReview is ignored.
+// Returns:
+//   { enabled, source, warnings }: source is 'user config' or 'default' (unset
+//   or not a boolean gives false from default).
+function resolveDeferTestsOnly({ repoRoot } = {}) {
+    const layers = loadLayers(repoRoot);
+    const [repo, user] = layers;
+    const warnings = layerWarnings(layers);
+    if (repo.data && repo.data[DEFER_TESTS_ONLY_KEY] !== undefined) {
+        warnings.push(`${repo.path}: ${DEFER_TESTS_ONLY_KEY} is read from the user file only; ignored`);
+    }
+    const v = user.data ? user.data[DEFER_TESTS_ONLY_KEY] : undefined;
+    if (v !== undefined) {
+        if (typeof v === 'boolean') return { enabled: v, source: user.name, warnings };
+        warnings.push(`${user.path}: ${DEFER_TESTS_ONLY_KEY} ${JSON.stringify(v)} is not valid; ignored`);
+    }
+    return { enabled: DEFAULTS.deferTestsOnlyReview, source: 'default', warnings };
 }
 
 // Returns: the mainModel in the plugin's defaults/sdlc-review.json, or null when
@@ -694,4 +722,4 @@ function setFollowupFixes(key, rawValue) {
     return res.ok ? res : { ...res, kind: SET_KIND_FILE };
 }
 
-module.exports = { CONTEXT_AUTOMATION_KEY, resolveContextAutomation, setContextAutomation, CONTEXT_THRESHOLD_KEY, THRESHOLD_MODES, MIN_THRESHOLD_TOKENS, parseContextThreshold, resolveContextThreshold, setContextThreshold, SET_KIND_VALUE, resolveSonar, resolveVerify, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };
+module.exports = { DEFER_TESTS_ONLY_KEY, resolveDeferTestsOnly, CONTEXT_AUTOMATION_KEY, resolveContextAutomation, setContextAutomation, CONTEXT_THRESHOLD_KEY, THRESHOLD_MODES, MIN_THRESHOLD_TOKENS, parseContextThreshold, resolveContextThreshold, setContextThreshold, SET_KIND_VALUE, resolveSonar, resolveVerify, resolveFollowupFixes, setFollowupFixes, FOLLOWUP_FIXES_KEYS, FOLLOWUP_FIXES_SECTION, resolveReview, resolvePlanReview, resolveBranchReview, resolveOrchestrator, resolveMainModel, resolveFableAccess, FABLE_ACCESS_KEY, FABLE_MODES, setMainModel, resolveMaxRounds, setMaxRounds, updateConfigFile, MAIN_MODEL_OFF, MODELS, DEFAULTS, CONFIG_NAME, USER_CONFIG_ENV, loadFile, userConfigPath, repoConfigPath };

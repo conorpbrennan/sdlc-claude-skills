@@ -880,7 +880,7 @@ slightly out of order.
 ## Configuration
 
 ### `~/.claude/sdlc-review.json`
-Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`, `maxPassFiles`, `excludePaths`), `orchestrator.bashNudge`, `verify.ignorePaths`, path `rules`, `mainModel`, `fableAccess`, `sonar` (`url`, `projectKey`, `tokenEnv`; see [`sonar-triage`](#sonar-triage)), `contextThreshold` and `contextAutomation` (see [Auto-handoff](#auto-handoff)), `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)) and `followupFixes` (see below). A repo file `<repo>/.claude/sdlc-review.json` layers over it. Three keys are read from the user file only: `mainModel`, `fableAccess` and `sonar.tokenEnv`. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
+Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchReview` (`model`, `maxRounds`, `maxChangedLines`, `maxPassLines`, `maxPassFiles`, `excludePaths`), `orchestrator.bashNudge`, `verify.ignorePaths`, path `rules`, `mainModel`, `fableAccess`, `sonar` (`url`, `projectKey`, `tokenEnv`; see [`sonar-triage`](#sonar-triage)), `contextThreshold` and `contextAutomation` (see [Auto-handoff](#auto-handoff)), `steps` (which workflow steps are on; see [Turning steps off](#turning-steps-off)), `deferTestsOnlyReview` and `followupFixes` (both below). A repo file `<repo>/.claude/sdlc-review.json` layers over it. Four keys are read from the user file only: `mainModel`, `fableAccess`, `deferTestsOnlyReview` and `sonar.tokenEnv`. Template: `.claude/sdlc-review.json.example`. Details under [Model steering](#model-steering).
 
 `followupFixes` tunes `/sdlc:followup-fixes`. Set a key with
 `/sdlc:followup-fixes set <key> <value>`. In a repo, the repo file wins over the user file.
@@ -893,6 +893,26 @@ Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchRevie
 | `hotFilePercent` | 30 | A file in more than this share of commits (1 to 100) is ignored when linking, so version files and lockfiles do not link everything. |
 | `fixPattern` | `\b(fix\|fixes\|hotfix\|bugfix\|revert)\b` | Case-insensitive regex. It is matched on commit subjects to find fix commits. |
 | `fixExcludePattern` | `sonar\|gitar\|review\|\bruff\b\|\blint\b\|fix round\|\bpr ?#?\d+\b` | Regex on subjects. A fix that matches is a gate fix. An empty value excludes nothing. |
+
+`deferTestsOnlyReview` (default `false`) lets a tests-only commit pass the review gate with no review of its own.
+A test-first change is two commits, the test and then the implementation, and each one used to get a full review.
+With the key `true`, `pre-commit-review.js` approves a commit when all of these hold:
+
+- Its staged files hold at least one test file and no implementation file. Docs and config files do not count.
+- The staged test diff adds test code.
+- Every staged code file is in a language the trivial-diff classifier reads. A shell test is not.
+- The TDD gate passed, and the command is not an `--amend`.
+
+The gate logs it as `tests-only-deferred` and writes the marker. The review of the next commit then covers the tests:
+when the commit before the staged one is tests-only, the review-required message names its sha and says to give the
+reviewer `git show <sha>`. The key is read from the user file only. A repo file that sets it is ignored with a warning,
+because it loosens a guard. Set it by hand in `~/.claude/sdlc-review.json`.
+
+Known gaps:
+- Only the commit directly before is named. Two tests-only commits in a row leave the first unread by the commit review.
+- A tests-only commit followed by a commit that takes a fast path, or by no commit at all, is not read by a commit
+  review. The branch review still reads the whole branch.
+- Helper code in a test file passes with the tests. It is read at the next review, not before the commit.
 
 Feature records and `.md` files never count as shared files. You can also pass `windowDays`, `lookbackDays` and
 `hotFilePercent` to `tools/followup-fixes.js` as `--window-days`,

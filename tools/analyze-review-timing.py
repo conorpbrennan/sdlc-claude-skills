@@ -233,6 +233,7 @@ def summarise(events: list[dict]) -> dict:
         # current names
         'marker-match', 'classifier-trivial-diff', 'classifier-presentational',
         'coverage-thresholds-met', 'coverage-thresholds-met-empty-gap',
+        'tests-only-deferred',
         # names written before the checks were renamed (Sep 2026)
         'gate3a-hash-match', 'gate3b-trivial-diff', 'gate3b-presentational',
         'gate3c-thresholds-met', 'gate3c-thresholds-met-empty-gap',
