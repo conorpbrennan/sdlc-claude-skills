@@ -786,8 +786,10 @@ Keep it on one line and join suites with `&&` only: nothing after the list, no s
 path and the path of `suite-stamp.js` (`tools/`, two levels above this skill's
 directory) in every implementer prompt. It is run as
 `suite-stamp.js run --cmd-file <file>` and reused with `check`: a green run
-counts until the tree, the command or `coverage.xml` changes, or an hour
-passes.
+counts until the tree or the command changes, or an hour passes. `check` puts
+back the run's `coverage.xml` if it was changed or deleted since. Writing
+`run/tracker.md` or a report under `run/reports/` (§19) does not change the
+tree it compares; a tracker kept anywhere else does.
 
 **Which tests a gate runs.** In a repo whose `.claude/sdlc-review.json` has
 `"affectedTestGates": true`, a step's GATE names the tests affected by its file

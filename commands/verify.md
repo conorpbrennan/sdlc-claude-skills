@@ -65,8 +65,8 @@ None.
    If a plan names a full-suite command, use it character for character.
    Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background.
    Then run `node <suite-stamp> check --cmd-file <file>`. Exit 0 means that
-   command already passed on this exact tree, with the same `coverage.xml`.
-   Exit 1 means it has to run. Exit 2: show the stderr text and stop.
+   command already passed on this exact tree; it puts back that run's
+   `coverage.xml` if the file was changed or deleted since. Exit 1 means it has to run. Exit 2: show the stderr text and stop.
 5. Dispatch ONE `sdlc:verifier` sub-agent (`subagent_type:
    "sdlc:verifier"`). Its prompt carries the feature record path, the
    requirement, the acceptance criteria copied verbatim from the record
