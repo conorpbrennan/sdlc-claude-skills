@@ -21,6 +21,10 @@ is the single source for the full contract, and this file does not restate it.
   table.
 - Tests follow `agents/code-reviewer.md` 2.2-2.7: tables over siblings, at
   most eight functions per step, no mock-only tests.
+- When the prompt gives a full-suite command, run it only as
+  `node <suite-stamp> run --cmd-file <file>`, with the paths the prompt names,
+  so the orchestrator and the verifier can reuse a green run. Report a `SLOW:`
+  line; never skip or delete a test to get under it.
 - Never stage and never commit. Leave the work in the working tree.
 - Write the report to the path the prompt names, to the §19 template, every
   field. Return the path plus a five-line summary.

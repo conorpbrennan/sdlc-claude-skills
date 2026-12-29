@@ -779,6 +779,21 @@ says what a brief contains, §16's template holds it, and §21.2 is the prompt
 it is pasted into. Before this had a field, "goes in the reviewer's brief"
 named no artefact and the brief was whatever the orchestrator typed.
 
+**Running the full suite.** A plan names one full-suite command, verbatim, in
+its working constraints (§20.2). Where the repo has a verify command, it is
+that one, with coverage. The orchestrator writes it to a file and puts that
+path and the path of `suite-stamp.js` (`tools/`, two levels above this skill's
+directory) in every implementer prompt. It is run as
+`suite-stamp.js run --cmd-file <file>` and reused with `check`: a green run
+counts until the tree, the command or `coverage.xml` changes, or an hour
+passes.
+
+**Which tests a gate runs.** In a repo whose `.claude/sdlc-review.json` has
+`"affectedTestGates": true`, a step's GATE names the tests affected by its file
+set and the class-level guards (§5), not the full suite. The full suite is a
+GATE condition of the last step only, and runs again before the PR. A failure
+it finds there is fixed there. Without the key, gates are written as before.
+
 **Rule.** Every step is written to this template. The eight promoted fields
 are the point of it: each closes an incident named above, and the run that
 carried only the other two is the run in which those incidents happened.
@@ -1317,6 +1332,8 @@ Rules for you specifically:
 - Run the named TESTS FIRST test once, red, before the implementation
   exists, and quote the failure text (§11). Nothing beyond that run.
 - Run the whole GATE yourself and quote each condition's command and result.
+- Full suite: `node <suite-stamp> run --cmd-file <file>`, only if your GATE
+  names it (§16, "Running the full suite").
 - Tests follow `agents/code-reviewer.md` 2.2-2.7; at most eight functions;
   a case is a row.
 - Test-writing rules (Sonar S5778, S9073, S9002, S8993, S8999):

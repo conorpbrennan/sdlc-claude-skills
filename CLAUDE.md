@@ -56,6 +56,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | `verifier` agent (read-only, outside-in) | `agents/verifier.md` |
 | `/commit-prep`, `/review-timing`, `/feature`, `/feature-new`, `/sdlc:main-model`, `/sdlc:max-rounds` | `commands/` |
 | `/verify` and its recorder | `commands/verify.md`, `src/hooks/record-verification.js` |
+| Green-suite reuse (`/sdlc:verify`, plan runs; `affectedTestGates` repo key) | `tools/suite-stamp.js`, `commands/verify.md`, `skills/plan-spec/reference.md` §16 |
 | `/sdlc:verify` preflight (missing paths, needs-live deferral, `verify.ignorePaths`) | `src/hooks/verify-preflight-cli.js`, `src/hooks/lib/verify-preflight.js`, `src/hooks/lib/feature-record.js` |
 | `gh pr create` gate (advisory by default) | `src/hooks/pre-pr-verify.js` |
 | `branch-review-run` skill and `/sdlc:branch-review` command | `skills/branch-review-run/`, `commands/branch-review.md` |

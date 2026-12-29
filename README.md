@@ -201,6 +201,7 @@ undo those keys.
 | `hooks/auto-handoff.ts` | a hooks module named in `hooks/hooks.json` | hands off, clears and resumes past the context threshold (see [Auto-handoff](#auto-handoff)) |
 | `src/hooks/pre-pr-verify.js` | PreToolUse on `Bash` | the `gh pr create` gate, per repo |
 | `src/hooks/verify-preflight-cli.js` | run by `/sdlc:verify` first | `check` flags criteria that name a missing path or need a deploy or upload, and a dirty tree. `defer` moves criteria to `## Deferred` |
+| `tools/suite-stamp.js` | run by `/sdlc:verify` and plan runs | `run --cmd-file <file>` runs the test command with `bash -e` and `pipefail` and stamps a green result against the working tree. A red or killed run leaves no stamp. `check` reuses it while the tree, the command and `coverage.xml` are unchanged, for one hour. Ignored files, the environment, databases, `features/*.md` and a `coverage.xml` outside the current directory are not covered. A dirty submodule is never reused. Prints `SLOW:` over 5 minutes (`SUITE_SLOW_SECONDS`) |
 | `src/hooks/record-verification.js` | run by `/sdlc:verify` | turns a verifier report into the `## Verification` section and the marker |
 | `instructions/*-snippet.md` | injected each session by `session-start-instructions.js` | the instructions Claude follows on a block, including the TDD mandate. The same hook warns when a legacy install is still wired. It turns on auto-update for this plugin's marketplace (see Auto-update below). It sets `"promptCacheTtl": "1h"` in the user settings file when a per-token backend would use the 5-minute prompt cache (opt out with `~/.claude/sdlc-cache-ttl.disabled`). It copies `mainModel` from `~/.claude/sdlc-review.json` into settings `model`. Both settings apply from the next session |
 | `src/statusline.js`, `src/lib/day-cost.js`, `src/lib/pending-model.js`, `src/statusline-install.js` | the installer copies all but itself to the plugin data directory | the opt-in status line and its installer (see [Status line](#status-line)) |
@@ -907,6 +908,9 @@ check runs only the tests that match the staged modules
 `node_modules` and `archive`, plus any staged test file). With no match it runs the
 `smoke` marker or warns. Then diff-cover is skipped, because no `coverage.xml`
 was written. The full suite runs in `/sdlc:verify` and `/sdlc:commit-prep`.
+`/sdlc:verify` skips it when `suite-stamp.js` shows it already passed on the same tree.
+To have plan steps run only affected tests, with the full suite in the last step, set
+`"affectedTestGates": true` in the repo's `.claude/sdlc-review.json`. Off by default.
 Hygiene pytest cost 436 min/week on 19 Oct 2026. That was 22 min per commit in the
 one large worktree, on the full suite.
 
