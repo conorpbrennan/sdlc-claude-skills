@@ -894,9 +894,9 @@ Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchRevie
 | `fixPattern` | `\b(fix\|fixes\|hotfix\|bugfix\|revert)\b` | Case-insensitive regex. It is matched on commit subjects to find fix commits. |
 | `fixExcludePattern` | `sonar\|gitar\|review\|\bruff\b\|\blint\b\|fix round\|\bpr ?#?\d+\b` | Regex on subjects. A fix that matches is a gate fix. An empty value excludes nothing. |
 
-`deferTestsOnlyReview` (default `false`) lets a tests-only commit pass the review gate with no review of its own.
+`deferTestsOnlyReview` (default `true`) lets a tests-only commit pass the review gate with no review of its own.
 A test-first change is two commits, the test and then the implementation, and each one used to get a full review.
-With the key `true`, `pre-commit-review.js` approves a commit when all of these hold:
+Unless the key is `false`, `pre-commit-review.js` approves a commit when all of these hold:
 
 - Its staged files hold at least one test file and no implementation file. Docs and config files do not count.
 - The staged test diff adds test code.
@@ -906,7 +906,9 @@ With the key `true`, `pre-commit-review.js` approves a commit when all of these 
 The gate logs it as `tests-only-deferred` and writes the marker. The review of the next commit then covers the tests:
 when the commit before the staged one is tests-only, the review-required message names its sha and says to give the
 reviewer `git show <sha>`. The key is read from the user file only. A repo file that sets it is ignored with a warning,
-because it loosens a guard. Set it by hand in `~/.claude/sdlc-review.json`.
+because it moves a guard. To have tests-only commits reviewed, set it to `false` by hand in
+`~/.claude/sdlc-review.json`. A value that is not `true` or `false`, or a user file that cannot be read or parsed,
+also has them reviewed.
 
 Known gaps:
 - Only the commit directly before is named. Two tests-only commits in a row leave the first unread by the commit review.

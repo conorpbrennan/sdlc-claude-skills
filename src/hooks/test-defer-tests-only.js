@@ -1,5 +1,5 @@
-// Tests for deferTestsOnlyReview: with the key on in the user sdlc-review.json,
-// pre-commit-review.js approves a commit whose staged code is only test files
+// Tests for deferTestsOnlyReview: unless the user sdlc-review.json sets the key
+// to false (or cannot be used), pre-commit-review.js approves a commit whose staged code is only test files
 // that add test code, and the review of the next commit is told to read it.
 // Runs the real hook against scratch repositories.
 require('./lib/isolate-git-env.js').isolateGitEnv();
@@ -49,11 +49,13 @@ function git(repo, args) {
 // Builds a scratch repository on a feature branch with its own config files.
 //
 // Args:
-//   opts: { user } the user sdlc-review.json object; { repo } the repo file's.
+//   opts: { user } the user sdlc-review.json object, a string for its raw text,
+//     or null for no file; { userIsDir } puts a directory at its path, which
+//     cannot be read; { repo } the repo file's object.
 // Returns:
 //   { repo, env, log } the repository, the hook's environment and its timing log.
 function world(opts) {
-    const o = Object.assign({ user: {}, repo: null }, opts);
+    const o = Object.assign({ user: {}, userIsDir: false, repo: null }, opts);
     const root = fs.mkdtempSync(path.join(scratch, 'w-'));
     const repo = path.join(root, 'repo');
     fs.mkdirSync(repo);
@@ -67,7 +69,9 @@ function world(opts) {
         git(repo, ['commit', '-q', '-m', 'repo config']);
     }
     const userCfg = path.join(root, 'sdlc-review.json');
-    fs.writeFileSync(userCfg, JSON.stringify(o.user));
+    if (o.userIsDir) fs.mkdirSync(userCfg);
+    else if (typeof o.user === 'string') fs.writeFileSync(userCfg, o.user);
+    else if (o.user !== null) fs.writeFileSync(userCfg, JSON.stringify(o.user));
     const log = path.join(root, 'timing.jsonl');
     const env = {
         ...process.env, ...GIT_ENV, HOME: root, SDLC_REVIEW_CONFIG_USER: userCfg,
@@ -106,17 +110,23 @@ console.log('======================');
 
 console.log('\nThe key (each row: user file, repo file, expected enabled and source):');
 {
-    // [name, user object, repo object, enabled, source, warns]
+    // [name, world options, enabled, source, warns]
     const rows = [
-        ['absent', {}, null, false, 'default', false],
-        ['true in the user file', { [KEY]: true }, null, true, 'user config', false],
-        ['false in the user file', { [KEY]: false }, null, false, 'user config', false],
-        ['a string in the user file', { [KEY]: 'yes' }, null, false, 'default', true],
-        ['true in the repo file only', {}, { [KEY]: true }, false, 'default', true],
-        ['repo true, user false', { [KEY]: false }, { [KEY]: true }, false, 'user config', true],
+        ['no user file', { user: null }, true, 'default', false],
+        ['absent', { user: {} }, true, 'default', false],
+        ['true in the user file', { user: { [KEY]: true } }, true, 'user config', false],
+        ['false in the user file', { user: { [KEY]: false } }, false, 'user config', false],
+        ['a string in the user file', { user: { [KEY]: 'false' } }, false, 'user config', true],
+        ['null in the user file', { user: { [KEY]: null } }, false, 'user config', true],
+        ['a corrupt user file', { user: '{ "deferTestsOnlyReview": false,' }, false, 'user config', true],
+        ['a user file that is not an object', { user: '[]' }, false, 'user config', true],
+        ['an unreadable user file', { userIsDir: true }, false, 'user config', true],
+        ['true in the repo file only', { repo: { [KEY]: true } }, true, 'default', true],
+        ['false in the repo file only', { repo: { [KEY]: false } }, true, 'default', true],
+        ['repo true, user false', { user: { [KEY]: false }, repo: { [KEY]: true } }, false, 'user config', true],
     ];
-    for (const [name, user, repo, enabled, source, warns] of rows) {
-        const w = world({ user, repo });
+    for (const [name, opts, enabled, source, warns] of rows) {
+        const w = world(opts);
         const saved = process.env.SDLC_REVIEW_CONFIG_USER;
         process.env.SDLC_REVIEW_CONFIG_USER = w.env.SDLC_REVIEW_CONFIG_USER;
         const r = reviewConfig.resolveDeferTestsOnly({ repoRoot: w.repo });
@@ -132,10 +142,14 @@ console.log('\nA tests-only commit (each row: config, staged files, command, exp
     const rows = [
         ['key on: approved without a review', { user: ON }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_DEFERRED],
         ['key on, a docs file staged with the test', { user: ON }, { [TEST_FILE]: TEST_BODY, 'docs/notes.md': 'x\n' }, undefined, VIA_DEFERRED],
-        ['key absent: review required', { user: {} }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_REVIEW],
+        ['key absent: approved without a review', { user: {} }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_DEFERRED],
+        ['no user file: approved without a review', { user: null }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_DEFERRED],
         ['key false: review required', { user: { [KEY]: false } }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_REVIEW],
         ['key malformed: review required', { user: { [KEY]: 'yes' } }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_REVIEW],
-        ['key in the repo file only: review required', { user: {}, repo: ON }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_REVIEW],
+        ['user file corrupt: review required', { user: '{' }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_REVIEW],
+        ['key false in the repo file only: still approved', { repo: { [KEY]: false } }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_DEFERRED],
+        ['key true in the repo file, false in the user file: review required', { user: { [KEY]: false }, repo: ON },
+            { [TEST_FILE]: TEST_BODY }, undefined, VIA_REVIEW],
         ['key on, implementation staged with the test: review required', { user: ON },
             { [TEST_FILE]: TEST_BODY, [IMPL_FILE]: IMPL_BODY }, undefined, VIA_REVIEW],
         ['key on, an amend: review required', { user: ON }, { [TEST_FILE]: TEST_BODY }, 'git commit --amend -m "x"', VIA_REVIEW],
@@ -181,7 +195,7 @@ console.log('\nThe review of the next commit is told to read the deferred one:')
         [again.via, again.message.includes('git show ' + sha)], ['review-in-flight', true]);
 }
 {
-    const w = world({ user: {} });
+    const w = world({ user: { [KEY]: false } });
     stage(w, { [TEST_FILE]: TEST_BODY });
     git(w.repo, ['commit', '-q', '-m', 'add billing tests']);
     stage(w, { [IMPL_FILE]: IMPL_BODY });

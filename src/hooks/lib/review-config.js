@@ -49,7 +49,7 @@ const DEFAULT_MAX_ROUNDS = 3;
 const DEFAULTS = {
     contextThreshold: DEFAULT_CONTEXT_THRESHOLD,
     contextAutomation: true,
-    deferTestsOnlyReview: false,
+    deferTestsOnlyReview: true,
     fableAccess: FABLE_MODES.AUTO,
     round1: 'sonnet',
     round2: 'opus',
@@ -369,16 +369,19 @@ function resolveFableAccess({ repoRoot } = {}) {
 }
 
 // Whether a tests-only commit passes the review gate with no review of its own
-// (pre-commit-review.js defers it to the review of the commit that follows). Off
-// by default. Read from the user file only: it loosens a guard, and a cloned repo
-// must not switch a review off, as for the guard areas in steps.js. Never throws.
+// (pre-commit-review.js defers it to the review of the commit that follows). On
+// by default; false in the user file turns it off. Read from the user file only:
+// it moves a guard, and a cloned repo must not move it, as for the guard areas in
+// steps.js. A user file that cannot be used, or a value that is not a boolean,
+// turns it off (as resolveMainModel gives no default then): a mistyped false must
+// not skip a review. Never throws.
 //
 // Args:
 //   repoRoot: Repository root; its file is read only to warn that its
 //     deferTestsOnlyReview is ignored.
 // Returns:
-//   { enabled, source, warnings }: source is 'user config' or 'default' (unset
-//   or not a boolean gives false from default).
+//   { enabled, source, warnings }: source is 'default' (no user file, or no key
+//   in it) or 'user config' (the file set it, or could not be used).
 function resolveDeferTestsOnly({ repoRoot } = {}) {
     const layers = loadLayers(repoRoot);
     const [repo, user] = layers;
@@ -386,10 +389,13 @@ function resolveDeferTestsOnly({ repoRoot } = {}) {
     if (repo.data && repo.data[DEFER_TESTS_ONLY_KEY] !== undefined) {
         warnings.push(`${repo.path}: ${DEFER_TESTS_ONLY_KEY} is read from the user file only; ignored`);
     }
+    // loadFile: no data with a warning is an unreadable or malformed file.
+    if (user.data === null && user.warnings.length > 0) return { enabled: false, source: user.name, warnings };
     const v = user.data ? user.data[DEFER_TESTS_ONLY_KEY] : undefined;
     if (v !== undefined) {
         if (typeof v === 'boolean') return { enabled: v, source: user.name, warnings };
-        warnings.push(`${user.path}: ${DEFER_TESTS_ONLY_KEY} ${JSON.stringify(v)} is not valid; ignored`);
+        warnings.push(`${user.path}: ${DEFER_TESTS_ONLY_KEY} ${JSON.stringify(v)} is not true or false; tests-only commits are reviewed`);
+        return { enabled: false, source: user.name, warnings };
     }
     return { enabled: DEFAULTS.deferTestsOnlyReview, source: 'default', warnings };
 }

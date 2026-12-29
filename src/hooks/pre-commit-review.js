@@ -30,9 +30,9 @@
 //   classifier         -> approve a diff whose every changed line is blank or
 //                         a whole comment (or, opt-in, a few non-trivial lines
 //                         confined to presentational paths); writes the marker.
-//   tests-only         -> opt-in (deferTestsOnlyReview, user file only): approve
-//                         a commit whose staged code is only test files that
-//                         add test code. The review of the next commit is
+//   tests-only         -> unless deferTestsOnlyReview (user file only) is false:
+//                         approve a commit whose staged code is only test files
+//                         that add test code. The review of the next commit is
 //                         told to read it. Writes the marker.
 //   coverage           -> Python repos with coverage.xml: approve when
 //                         diff-cover and branch thresholds are met; block
@@ -827,7 +827,7 @@ function stagedIsTestsOnly(toplevel) {
 }
 
 // The line that tells a review to read the tests-only commit before this one.
-// With deferTestsOnlyReview on, that commit passed with no review of its own.
+// With deferTestsOnlyReview on (the default), that commit passed with no review of its own.
 // Only the commit directly before is named, as in priorCommitIsTestOnly.
 //
 // Args:
