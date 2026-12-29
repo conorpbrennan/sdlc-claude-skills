@@ -898,15 +898,16 @@ Model steering keys: `round1`, `round2`, `maxRounds`, `planReview`, `branchRevie
 A test-first change is two commits, the test and then the implementation, and each one used to get a full review.
 Unless the key is `false`, `pre-commit-review.js` approves a commit when all of these hold:
 
-- Its staged files hold at least one test file and no implementation file. Docs and config files do not count.
+- Its staged files hold at least one test file and no other source file. Docs and config files do not count.
+  A rename counts as its old and new paths. A source file under the TDD `exempt_paths` still needs a review.
 - The staged test diff adds test code.
 - Every staged code file is in a language the trivial-diff classifier reads. A shell test is not.
 - The TDD gate passed, and the command is not an `--amend`.
 
 The gate logs it as `tests-only-deferred` and writes the marker. The review of the next commit then covers the tests:
 when the commit before the staged one is tests-only, the review-required message names its sha and says to give the
-reviewer `git show <sha>`. The key is read from the user file only. A repo file that sets it is ignored with a warning,
-because it moves a guard. To have tests-only commits reviewed, set it to `false` by hand in
+reviewer `git show <sha>`. An `--amend` of a tests-only `HEAD` names `HEAD` too. The key is read from the user file
+only. A repo file that sets it is ignored with a warning, because it moves a guard. To have tests-only commits reviewed, set it to `false` by hand in
 `~/.claude/sdlc-review.json`. A value that is not `true` or `false`, or a user file that cannot be read or parsed,
 also has them reviewed.
 

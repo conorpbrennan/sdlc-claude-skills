@@ -13,3 +13,14 @@
 3. Unless the user `sdlc-review.json` sets `"deferTestsOnlyReview": false`, a commit whose staged code is only test files that add test code is approved with `via` `tests-only-deferred`.
 4. With the key false or malformed, or the user file unreadable or corrupt, the same commit is blocked as `review-required`. A repo file that sets the key is ignored.
 5. With the key on, the review-required message for the commit after a tests-only commit names that commit's sha and tells the reviewer to read it with `git show`.
+
+## History
+
+- 2026-12-29 `6a78b1e` — deferTestsOnlyReview: on by default
+  - .claude-plugin/plugin.json
+  - .claude/sdlc-review.json.example
+  - CLAUDE.md
+  - README.md
+  - src/hooks/lib/review-config.js
+  - src/hooks/pre-commit-review.js
+  - src/hooks/test-defer-tests-only.js

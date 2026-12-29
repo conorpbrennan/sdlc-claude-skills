@@ -222,6 +222,6 @@ the user, as in the rounds policy.
 `src/hooks/pre-commit-review.js` runs its fast paths before this skill is
 dispatched and writes `PASS\n<diff_hash>\n<cov_hash>\n<tag>` to
 `.git/.claude-last-review` itself when one approves (tags `trivial-diff`,
-`presentational`, `thresholds-met`, `thresholds-met-empty-gap`). The skill
-is invoked only when none of them fires. The retry after a review is
+`presentational`, `thresholds-met`, `thresholds-met-empty-gap`,
+`tests-only-deferred`). The skill is invoked only when none of them fires. The retry after a review is
 approved by the marker's hashes matching the index, and by nothing else.

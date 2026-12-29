@@ -51,11 +51,13 @@ function git(repo, args) {
 // Args:
 //   opts: { user } the user sdlc-review.json object, a string for its raw text,
 //     or null for no file; { userIsDir } puts a directory at its path, which
-//     cannot be read; { repo } the repo file's object.
+//     cannot be read; { repo } the repo file's object; { tdd } the object of
+//     tdd-mandate.json; { committed } files committed before the test's own;
+//     { moves } [from, to] pairs staged as renames.
 // Returns:
 //   { repo, env, log } the repository, the hook's environment and its timing log.
 function world(opts) {
-    const o = Object.assign({ user: {}, userIsDir: false, repo: null }, opts);
+    const o = Object.assign({ user: {}, userIsDir: false, repo: null, tdd: null, committed: null, moves: [] }, opts);
     const root = fs.mkdtempSync(path.join(scratch, 'w-'));
     const repo = path.join(root, 'repo');
     fs.mkdirSync(repo);
@@ -78,7 +80,21 @@ function world(opts) {
         CLAUDE_CONFIG_DIR: path.join(root, 'claude'), TDD_MANDATE_CONFIG: path.join(root, 'tdd.json'),
         REVIEW_POLICY_CONFIG: path.join(root, 'policy.json'), TIMING_LOG_PATH: log,
     };
-    return { repo, env, log };
+    const w = { repo, env, log };
+    if (o.tdd) fs.writeFileSync(env.TDD_MANDATE_CONFIG, JSON.stringify(o.tdd));
+    if (o.committed) commit(w, o.committed);
+    for (const [from, to] of o.moves) {
+        fs.mkdirSync(path.dirname(path.join(repo, to)), { recursive: true });
+        git(repo, ['mv', from, to]);
+    }
+    return w;
+}
+
+// Stages the files and commits them. Returns the commit's short sha.
+function commit(w, files) {
+    stage(w, files);
+    git(w.repo, ['commit', '-q', '-m', 'c']);
+    return git(w.repo, ['rev-parse', '--short', 'HEAD']);
 }
 
 // Writes files and stages everything.
@@ -92,7 +108,7 @@ function stage(w, files) {
 }
 
 // Runs the hook for a commit command. Returns the decision the hook logged, the
-// gate that made it, and the message Claude is shown on a block.
+// gate that made it, the message Claude is shown on a block, and stderr.
 function commitAttempt(w, command) {
     const stdin = JSON.stringify({
         session_id: 's1', transcript_path: '', cwd: w.repo, hook_event_name: 'PreToolUse',
@@ -102,7 +118,7 @@ function commitAttempt(w, command) {
     const end = fs.readFileSync(w.log, 'utf8').trim().split('\n').map(l => JSON.parse(l))
         .filter(e => e.event === 'hook.end').pop();
     const out = (r.stdout || '').trim();
-    return { decision: end.decision, via: end.via, message: out ? (JSON.parse(out).systemMessage || '') : '' };
+    return { decision: end.decision, via: end.via, message: out ? (JSON.parse(out).systemMessage || '') : '', stderr: r.stderr || '' };
 }
 
 console.log('defer-tests-only tests');
@@ -138,6 +154,9 @@ console.log('\nThe key (each row: user file, repo file, expected enabled and sou
 console.log('\nA tests-only commit (each row: config, staged files, command, expected gate):');
 {
     const ON = { [KEY]: true };
+    const EXEMPT = { exempt_paths: ['scripts/'] };
+    const SCRIPT = { 'scripts/deploy.py': IMPL_BODY };
+    const HELPERS = { 'src/helpers.py': IMPL_BODY };
     // [name, world options, files to stage, command, expected via]
     const rows = [
         ['key on: approved without a review', { user: ON }, { [TEST_FILE]: TEST_BODY }, undefined, VIA_DEFERRED],
@@ -155,6 +174,11 @@ console.log('\nA tests-only commit (each row: config, staged files, command, exp
         ['key on, an amend: review required', { user: ON }, { [TEST_FILE]: TEST_BODY }, 'git commit --amend -m "x"', VIA_REVIEW],
         ['key on, a test in a language the classifier cannot read: review required', { user: ON },
             { 'tests/test-run.sh': 'set -e\ntest "$(echo ok)" = ok\n' }, undefined, VIA_REVIEW],
+        ['implementation renamed into tests/: review required', { committed: HELPERS, moves: [['src/helpers.py', 'tests/helpers.py']] },
+            { [TEST_FILE]: TEST_BODY }, undefined, VIA_REVIEW],
+        ['exempt source staged with the test: review required', { tdd: EXEMPT }, { [TEST_FILE]: TEST_BODY, ...SCRIPT }, undefined, VIA_REVIEW],
+        ['exempt_paths set, docs and config with the test: approved', { tdd: EXEMPT },
+            { [TEST_FILE]: TEST_BODY, 'scripts/notes.md': 'x\n', 'config.json': '{}\n' }, undefined, VIA_DEFERRED],
     ];
     for (const [name, opts, files, command, via] of rows) {
         const w = world(opts);
@@ -210,6 +234,52 @@ console.log('\nThe review of the next commit is told to read the deferred one:')
     stage(w, { 'src/tax.py': 'def tax(x):\n    return x * 2\n', 'tests/test_tax.py': 'def test_tax():\n    assert True\n' });
     const r = commitAttempt(w);
     assert('with the key on and no tests-only commit before, no note', [r.via, /git show/.test(r.message)], [VIA_REVIEW, false]);
+}
+
+console.log('\nAn amend is told to read the tests-only commit it rewrites:');
+{
+    const w = world({});
+    const head = commit(w, { [TEST_FILE]: TEST_BODY });
+    stage(w, { [IMPL_FILE]: IMPL_BODY });
+    const r = commitAttempt(w, 'git commit --amend -m "x"');
+    assert('the amend is reviewed and names HEAD', [r.via, r.message.includes('git show ' + head)], [VIA_REVIEW, true]);
+}
+{
+    const w = world({});
+    const first = commit(w, { [TEST_FILE]: TEST_BODY });
+    const head = commit(w, { 'tests/test_tax.py': 'def test_tax():\n    assert 1 + 1 == 2\n' });
+    stage(w, { [IMPL_FILE]: IMPL_BODY });
+    const r = commitAttempt(w, 'git commit --amend -m "x"');
+    assert('two tests-only commits: the amend names both',
+        [r.message.includes('git show ' + first), r.message.includes('git show ' + head)], [true, true]);
+}
+
+console.log('\nA commit holding exempt source was not deferred, so no note names it:');
+{
+    const w = world({ tdd: { exempt_paths: ['scripts/'] } });
+    commit(w, { [TEST_FILE]: TEST_BODY, 'scripts/deploy.py': IMPL_BODY });
+    stage(w, { [IMPL_FILE]: IMPL_BODY });
+    const r = commitAttempt(w);
+    // The TDD split-commit rule still counts it as the test commit.
+    assert('the next commit passes TDD, with no note', [r.via, /git show/.test(r.message)], [VIA_REVIEW, false]);
+}
+
+console.log('\nThe hook writes the key\'s warnings to stderr (each row: config, expected text):');
+{
+    // [name, world options, text in stderr, or null for no warning]
+    const rows = [
+        ['a bad value', { user: { [KEY]: 'yes' } }, 'is not true or false'],
+        ['a corrupt user file', { user: '{' }, 'sdlc-review.json'],
+        ['the key in a repo file', { repo: { [KEY]: false } }, 'is read from the user file only'],
+        ['a good config', {}, null],
+    ];
+    for (const [name, opts, text] of rows) {
+        const w = world(opts);
+        stage(w, { [TEST_FILE]: TEST_BODY });
+        const { stderr } = commitAttempt(w);
+        const seen = text === null ? stderr.includes(KEY) : stderr.includes('pre-commit-review: ') && stderr.includes(text);
+        assert(name, seen, text !== null);
+    }
 }
 
 fs.rmSync(scratch, { recursive: true, force: true });

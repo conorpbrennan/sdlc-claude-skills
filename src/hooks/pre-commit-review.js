@@ -776,73 +776,126 @@ function readTestDiff(revs, testPaths, cwd) {
     }
 }
 
-// Was the commit before the one being made a test-only commit that added test
-// code (tddOrder.isTestOnlyCommit)? That commit is HEAD, or HEAD~1 for an amend,
-// which rewrites HEAD. This lets a change split into two commits, test first,
-// pass: the implementation commit alone has no test path and reads as `no_tests`.
-// Only the commit directly before counts, so one test commit licenses one more.
-// A merge is never test-only. Any read that fails answers false, which leaves
-// the `no_tests` block standing.
+// The paths of commit `rev` when it is a test-only commit that added test code
+// (tddOrder.isTestOnlyCommit). A merge is never test-only.
 //
 // Args:
-//   isAmend: the command amends HEAD.
+//   rev: the revision to read.
 //   toplevel: the repository's toplevel, where repo-relative paths resolve.
 // Returns:
-//   boolean.
-function priorCommitIsTestOnly(isAmend, toplevel) {
+//   string[] of both sides of every rename, or null when the commit is not
+//   test-only or any read failed.
+function testOnlyCommitPaths(rev, toplevel) {
     const cwd = toplevel || undefined;
-    const rev = gitRead.gitRead(['rev-list', '--parents', '-n', '1', isAmend ? 'HEAD~1' : 'HEAD', '--'], { cwd });
-    if (rev.out === null || !rev.out.trim()) return false;
-    const [commit, ...parents] = rev.out.trim().split(/\s+/);
-    if (parents.length > 1) return false;
+    const list = gitRead.gitRead(['rev-list', '--parents', '-n', '1', rev, '--'], { cwd });
+    if (list.out === null || !list.out.trim()) return null;
+    const [commit, ...parents] = list.out.trim().split(/\s+/);
+    if (parents.length > 1) return null;
     let parent = parents[0];
     if (!parent) {
         const empty = gitRead.gitRead(['hash-object', '-t', 'tree', '/dev/null'], { cwd });
-        if (empty.out === null || !empty.out.trim()) return false;
+        if (empty.out === null || !empty.out.trim()) return null;
         parent = empty.out.trim();
     }
     const names = gitRead.gitRead(['diff', '--name-only', '-z', '--no-renames', parent, commit], { cwd });
-    if (names.out === null) return false;
+    if (names.out === null) return null;
     const paths = gitRead.splitNul(names.out);
     const testPaths = paths.filter(tddOrder.isTestFile);
-    if (testPaths.length === 0) return false;
-    return tddOrder.isTestOnlyCommit(paths, readTestDiff([parent, commit], testPaths, cwd).text);
+    if (testPaths.length === 0) return null;
+    const diff = readTestDiff([parent, commit], testPaths, cwd).text;
+    return tddOrder.isTestOnlyCommit(paths, diff) ? paths : null;
 }
 
-// Is the staged commit tests-only: at least one test path, no implementation
-// path, and a staged test diff that adds test code (tddOrder.isTestOnlyCommit,
-// the rule priorCommitIsTestOnly applies to HEAD)? Any read that fails answers
-// false, which leaves the review standing.
+// Was the commit before the one being made a test-only commit? That commit is
+// HEAD, or HEAD~1 for an amend, which rewrites HEAD. This lets a change split
+// into two commits, test first, pass: the implementation commit alone has no
+// test path and reads as `no_tests`. Only the commit directly before counts, so
+// one test commit licenses one more. Any read that fails answers false, which
+// leaves the `no_tests` block standing.
+//
+// Args:
+//   isAmend: the command amends HEAD.
+//   toplevel: the repository's toplevel.
+// Returns:
+//   boolean.
+function priorCommitIsTestOnly(isAmend, toplevel) {
+    return testOnlyCommitPaths(isAmend ? 'HEAD~1' : 'HEAD', toplevel) !== null;
+}
+
+// Is every source path a test file? The review deferral is stricter than the
+// TDD gate: `exempt_paths` excuses a file from needing a test, not from review.
+//
+// Args:
+//   paths: repo-relative paths.
+// Returns:
+//   boolean.
+function everySourcePathIsTest(paths) {
+    return paths.every(p => tddOrder.isTestFile(p) || !sourceFiles.isSourcePath(p));
+}
+
+// Is the staged commit tests-only: at least one test path, no other source path,
+// and a staged test diff that adds test code? A rename counts as both its old
+// and its new path. Any read that fails answers false, which leaves the review
+// standing.
 //
 // Args:
 //   toplevel: the repository's toplevel, where repo-relative paths resolve.
 // Returns:
 //   boolean.
 function stagedIsTestsOnly(toplevel) {
-    const paths = getAllStagedPaths();
-    if (paths === null) return false;
+    const r = gitRead.gitRead(['diff', '--cached', '--name-only', '-z', '--no-renames'],
+        { maxBuffer: DIFF_MAX_BUFFER_BYTES });
+    if (r.out === null) return false;
+    const paths = gitRead.splitNul(r.out);
     const testPaths = paths.filter(tddOrder.isTestFile);
-    if (testPaths.length === 0) return false;
+    if (testPaths.length === 0 || !everySourcePathIsTest(paths)) return false;
     return tddOrder.isTestOnlyCommit(paths, readStagedTestDiff(testPaths, false, toplevel).text);
 }
 
-// The line that tells a review to read the tests-only commit before this one.
-// With deferTestsOnlyReview on (the default), that commit passed with no review of its own.
-// Only the commit directly before is named, as in priorCommitIsTestOnly.
+// The line that tells a review to read commit `rev`, if deferTestsOnlyReview
+// could have let it through with no review of its own.
+//
+// Args:
+//   rev: the revision to read.
+//   label: how the line names the commit.
+//   toplevel: the repository's toplevel.
+// Returns:
+//   the line with a trailing space, or '' when the commit was not deferrable.
+function deferredCommitLine(rev, label, toplevel) {
+    const paths = testOnlyCommitPaths(rev, toplevel);
+    if (paths === null || !everySourcePathIsTest(paths)) return '';
+    const short = gitRead.gitRead(['rev-parse', '--short', rev], { cwd: toplevel || undefined });
+    const sha = short.out && short.out.trim() ? short.out.trim() : rev;
+    return label + ' (' + sha + ') is a tests-only commit, which ' +
+        reviewConfig.DEFER_TESTS_ONLY_KEY + ' lets through with no review of its own. ' +
+        'Have the reviewer read it too: git show ' + sha + '. ';
+}
+
+// The deferred commits a review must also read: the one before the commit being
+// made and, for an amend, the HEAD being rewritten, whose content the staged
+// diff does not show.
 //
 // Args:
 //   isAmend: the command amends HEAD, so the commit before is HEAD~1.
 //   toplevel: the repository's toplevel.
 // Returns:
-//   the line with a trailing space, or '' when the commit before is not tests-only.
+//   the lines, or '' when neither commit is a deferred one.
 function deferredTestsLine(isAmend, toplevel) {
-    if (!priorCommitIsTestOnly(isAmend, toplevel)) return '';
-    const rev = isAmend ? 'HEAD~1' : 'HEAD';
-    const short = gitRead.gitRead(['rev-parse', '--short', rev], { cwd: toplevel || undefined });
-    const sha = short.out && short.out.trim() ? short.out.trim() : rev;
-    return 'The commit before this one (' + sha + ') is a tests-only commit, which ' +
-        reviewConfig.DEFER_TESTS_ONLY_KEY + ' lets through with no review of its own. ' +
-        'Have the reviewer read it too: git show ' + sha + '. ';
+    const before = deferredCommitLine(isAmend ? 'HEAD~1' : 'HEAD', 'The commit before this one', toplevel);
+    if (!isAmend) return before;
+    return before + deferredCommitLine('HEAD', 'The commit being amended', toplevel);
+}
+
+// Resolves deferTestsOnlyReview and writes the resolver's warnings to stderr.
+//
+// Args:
+//   toplevel: the repository's toplevel.
+// Returns:
+//   boolean: whether a tests-only commit may be deferred.
+function deferTestsOnlyEnabled(toplevel) {
+    const read = reviewConfig.resolveDeferTestsOnly({ repoRoot: toplevel });
+    for (const w of read.warnings) process.stderr.write('pre-commit-review: ' + w + '\n');
+    return read.enabled;
 }
 
 // Does `name` occur in `text` as a whole word (not inside a longer identifier)?
@@ -1385,13 +1438,13 @@ function main() {
         }
     }
 
-    // Tests-only deferral, opt-in. A commit whose staged code is only test files
+    // Tests-only deferral, on by default. A commit whose staged code is only test files
     // that add test code is approved with no review of its own: a test-first
     // change is two commits, and reviewing each cost two full reviews. The
     // review of the next commit is told to read this one (deferredTestsLine).
     // It needs a diff the classifier can read, like the fast path above, and it
     // never applies to an amend, which rewrites a commit that may hold more.
-    const deferTestsOnly = reviewConfig.resolveDeferTestsOnly({ repoRoot: toplevel }).enabled;
+    const deferTestsOnly = deferTestsOnlyEnabled(toplevel);
     const diffReadable = diffRead.text !== null && codeFiles.every(classifierUnderstands);
     if (deferTestsOnly && diffReadable && tddAllowsFastPath && !shape.amend && stagedIsTestsOnly(toplevel)) {
         writeMarker(MARKER_FILE, diffHash, covHash, VIA_TESTS_ONLY_DEFERRED);
