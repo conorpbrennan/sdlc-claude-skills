@@ -90,6 +90,17 @@ const COV_WAIT_DEFAULT_MS = 120 * 1000;
 const LOG_DETAIL_MAX_CHARS = 80;
 // The timing log's `agent` when the hook did not fire inside a sub-agent.
 const AGENT_MAIN = 'main';
+// The timing log's `detail` on a review-required block (markerStateForLog).
+const MARKER_STATE = Object.freeze({
+    NONE: 'no-marker',
+    PASS_EXPIRED: 'pass-expired',
+    PASS_NOT_ACCEPTED: 'pass-not-accepted',
+    PASS_OTHER_DIFF: 'pass-other-diff',
+    PASS_OTHER_COVERAGE: 'pass-other-coverage',
+    BLOCK_SAME_DIFF: 'after-block-same-diff',
+    BLOCK_OTHER_DIFF: 'after-block-other-diff',
+    UNREADABLE: 'marker-unreadable',
+});
 // Ceiling for the code-only staged diff read. Node's execSync default is
 // 1 MiB, which a fixture-heavy commit overflowed in Sep 2026; the read threw,
 // was treated as an empty diff, and the commit was approved as trivial.
@@ -124,6 +135,31 @@ function approve() {
 // Args: reason - a block reason. Returns: it on one line, cut to LOG_DETAIL_MAX_CHARS.
 function logDetail(reason) {
     return String(reason || '').replace(/\s+/g, ' ').trim().slice(0, LOG_DETAIL_MAX_CHARS);
+}
+
+// Names what the review marker held when a review was asked for, for the timing
+// log. /sdlc:review-timing groups review-required blocks by it, which shows
+// whether a review was asked for again because a PASS aged out, the diff or
+// coverage.xml changed after it, or no review had run.
+//
+// Args:
+//   markerBody: the marker file's text, or null when there is no file.
+//   fresh: the marker is within MARKER_MAX_AGE_MS.
+//   diffHash: the staged diff's hash, or null when it could not be read.
+//   covHash: coverage.xml's hash, or 'none'.
+// Returns:
+//   one of the MARKER_STATE values.
+function markerStateForLog(markerBody, fresh, diffHash, covHash) {
+    if (markerBody === null) return MARKER_STATE.NONE;
+    const parts = markerBody.split('\n');
+    const sameDiff = !!diffHash && parts[1] === diffHash;
+    if (parts[0] === 'PASS') {
+        if (!sameDiff) return MARKER_STATE.PASS_OTHER_DIFF;
+        if (parts[2] !== covHash) return MARKER_STATE.PASS_OTHER_COVERAGE;
+        return fresh ? MARKER_STATE.PASS_NOT_ACCEPTED : MARKER_STATE.PASS_EXPIRED;
+    }
+    if (parts[0] === 'BLOCK') return sameDiff ? MARKER_STATE.BLOCK_SAME_DIFF : MARKER_STATE.BLOCK_OTHER_DIFF;
+    return MARKER_STATE.UNREADABLE;
 }
 
 function isFileFresh(filePath, maxAge) {
@@ -1509,7 +1545,8 @@ function main() {
         'staged files: ' + fileList + semanticNote + '. ' + declaredRefactorLine(tddGate) + testsAddedLine(diffRead.text, policy.max_tests_per_commit) + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
         ' On TDD_GATE: PASS run exactly: ' + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
         TAG_NOTE + '. On TDD_GATE: FAIL do not write the marker. Either way, record the round by running ' +
-        'exactly: ' + TIMING_CMD + ' (fill in the placeholders).');
+        'exactly: ' + TIMING_CMD + ' (fill in the placeholders).',
+        markerStateForLog(markerBody, markerFresh, diffHash, covHash));
 }
 
 if (require.main === module) {
@@ -1518,6 +1555,7 @@ if (require.main === module) {
 
 module.exports = {
     COV_WAIT_DEFAULT_MS,
+    markerStateForLog,
     briefPathList,
     ...classifier,
     SOURCE_EXTENSIONS,
