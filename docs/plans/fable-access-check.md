@@ -67,7 +67,7 @@ Apply to every step. A step does not repeat them.
 - Test isolation: every test that reaches the hook or the lib sets `SDLC_REVIEW_CONFIG_USER`,
   `CLAUDE_CONFIG_DIR` and (from S3) `SDLC_FABLE_ACCESS_DIR` to a `fs.mkdtempSync` sandbox. No test
   reads the owner's real `~/.claude`, transcripts or tmp cache. Transcripts in tests are synthetic.
-- No client data. Reports, the tracker and the S1 findings quote counts, field names and fixed
+- Reports, the tracker and the S1 findings quote counts, field names and fixed
   labels only: never a session id, transcript path, project name, prompt text or env value.
 - Harness facts. The gates read every Bash command, a sub-agent's included: write files with the Write
   or Edit tool, never a heredoc; keep `$(` out of any command that names a commit. A sub-agent's cwd

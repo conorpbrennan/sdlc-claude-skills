@@ -65,7 +65,7 @@ Apply to every step. A step does not repeat them.
 - Code style (QDS): no in-line or lazy `require`; module constants for every key, label, regex and
   threshold; an Args/Returns comment on every function (as `tools/model-spend.js:76-86`). Flag
   pre-existing violations, do not refactor them.
-- No client data. Records hold paths and prompt hashes in memory only. The text report and `--json` print
+- Records hold paths and prompt hashes in memory only. The text report and `--json` print
   aggregates and fixed labels: never a path, project name, session id, prompt or user text. Reports and
   the tracker quote counts only. Test fixtures are synthetic.
 - Harness facts. The gates read every Bash command, a sub-agent's included: write files with the Write or

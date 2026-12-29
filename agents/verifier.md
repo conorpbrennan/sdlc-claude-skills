@@ -62,7 +62,7 @@ The pre-commit hooks inspect the index before a command runs; a verifier
 that stages defeats them. Git you may run: `diff`, `show`, `log`,
 `ls-files`, `rev-parse`, `status`, `cat-file`, `grep`, `worktree list`.
 `suite-stamp.js run`, when the prompt gives it, is allowed: it writes only inside
-the git directory (a stamp and git objects).
+the git directory (a stamp, a copy of `coverage.xml` and git objects).
 Do not run the repository's install or uninstall scripts. A hook or script
 a criterion names may be run only against a scratch repository you create
 under `mktemp -d`, never against the repository under verification.

@@ -248,9 +248,6 @@ At any size, on any shape:
    the red baseline into §20.4.
 6. Decisions taken and disagreements found are written down (§13, §18.5),
    even when the record is three lines.
-7. A measurement against real material is reported as ordinals, counts and
-   shapes, never as identifiers (§14) — §19's reports and §19a's tracker are
-   committed files, so they are inside the no-client-data boundary.
 
 ## 4. Where to look in `reference.md`
 
@@ -261,7 +258,6 @@ At any size, on any shape:
 | Owner decisions; the review loop | §2, §2a |
 | Why a review fix is the least-checked text | §2b |
 | Frozen targets, substitutes, characterisation sets | §3 |
-| Client data, and redacting the run's own reports | §14 |
 | The signed spec and amendments | §4 |
 | Parallelism, worktrees, commit order | §7, §7a |
 | The commit protocol, staging, the first attempt | §8 |

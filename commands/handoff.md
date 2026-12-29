@@ -34,10 +34,9 @@ Ask the owner nothing. Follow Instructions and Rules, with these changes.
   about these agents, so each entry stands on its own and gives:
   - its id (`agentId`), and name if it has one;
   - its type (`subagentType`);
-  - what it was asked, from the ledger `description` and `prompt`, with no
-    client data;
+  - what it was asked, from the ledger `description` and `prompt`;
   - why it was asked;
-  - the messages sent to it (`messages`), with no client data;
+  - the messages sent to it (`messages`);
   - its latest report, or `no report yet`;
   - `may have finished`, when the ledger flags `mayHaveFinished`;
   - where the report lands: the path its brief names, else `outputFile`;
@@ -123,7 +122,7 @@ brief's path, or the exact command to run>
   cost. It carries pointers, current state and the next action, not copies.
   Detail lives in the plan, tracker, feature record and commit messages:
   link to it, do not copy it.
-- Never paste client data, credentials or identifiers into it.
+- Never paste credentials into it.
 - Next action is one action. If two things are next, pick the first and put
   the second in Decisions or the tracker.
 

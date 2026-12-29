@@ -90,7 +90,7 @@ touch `post-commit-review.js`, `stop-review-trigger.js` or
 - Always permitted, never counted: this plan, `features/steps-config-block.md`,
   the tracker docs/plans/steps-config-block/tracker.md and the reports
   directory docs/plans/steps-config-block/reports/.
-- No client data: fixtures use temp dirs and invented repo names.
+- Fixtures use temp dirs and invented repo names.
 
 ## Section 3: Owner decisions
 

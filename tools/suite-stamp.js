@@ -3,18 +3,23 @@
 //
 //   suite-stamp.js run   --cmd-file <file>
 //     Runs the one-line command in the file with bash -e and pipefail. A green run that left the tree unchanged is
-//     stamped in <git dir>/.claude-suite-stamps.json. Exits with the command's
-//     status, and says SLOW when it took longer than five minutes. The command's stamp
-//     is dropped before it starts, so a red or killed run leaves none.
+//     stamped in <git dir>/.claude-suite-stamps.json, and a coverage.xml it wrote
+//     (created, or gave a new mtime) is copied into the git dir. Exits with the command's status, and says SLOW
+//     when it took longer than five minutes. The command's stamp is dropped before
+//     it starts and again when it ends red, so a red or killed run leaves none.
+//     Not covered: a green run of the same command that ends after a red one still
+//     stamps, as does one that ended while a run that was later killed was going.
 //   suite-stamp.js check --cmd-file <file>
-//     Exits 0 when that command is stamped green on the current tree and
-//     coverage.xml is the one that run left; else 1 with the reason. Exits 2 on
-//     bad usage or outside a repository.
+//     Exits 0 when that command is stamped green on the current tree and coverage.xml
+//     is as it was at the end of that run. When the run wrote coverage.xml and it
+//     has since changed or gone, the run's copy is written back first. A file the
+//     run did not write is never restored. Else exits 1 with the reason. Exits 2 on bad usage or outside a repository.
 //
-// The tree is every tracked and untracked, non-ignored file. Feature records and
-// coverage output are left out. Ignored files, the environment and databases are
-// not covered, so a stamp expires after an hour. With uncommitted work in a
-// submodule nothing is stamped or reused: the tree id cannot see it.
+// The tree is every tracked and untracked, non-ignored file. Feature records, the
+// plan run's tracker and reports (run/tracker.md, run/reports/*.md) and coverage
+// output are left out. Ignored files, the environment and databases are not
+// covered, so a stamp expires after an hour. With uncommitted work in a submodule
+// nothing is stamped or reused: the tree id cannot see it.
 'use strict';
 
 const { execFileSync, spawnSync } = require('child_process');
@@ -27,7 +32,13 @@ const STAMP_FILE = '.claude-suite-stamps.json';
 const TTL_MINUTES = 60;
 const DEFAULT_SLOW_SECONDS = 300;
 const COVERAGE_FILE = 'coverage.xml';
-const LEFT_OUT = [':(top,glob)features/*.md', ':(glob)**/coverage.xml', ':(glob)**/.coverage', ':(glob)**/.coverage.*'];
+const COVERAGE_COPY = '.claude-suite-coverage-';
+// Paperwork and coverage output, which no suite reads. The run/ paths are the
+// plan run's tracker and reports (skills/plan-spec/reference.md, section 19).
+const LEFT_OUT = [
+    ':(top,glob)features/*.md', ':(top)run/tracker.md', ':(top,glob)run/reports/*.md',
+    ':(glob)**/coverage.xml', ':(glob)**/.coverage', ':(glob)**/.coverage.*',
+];
 const USAGE = 'usage: suite-stamp.js run|check --cmd-file <file>';
 const DIRTY_SUBMODULE = 'a submodule has uncommitted work';
 
@@ -83,6 +94,11 @@ function coverageId() {
     return fs.existsSync(COVERAGE_FILE) ? sha(fs.readFileSync(COVERAGE_FILE)) : null;
 }
 
+// Returns: the mtime of ./coverage.xml in nanoseconds, or null when there is none.
+function coverageMtime() {
+    return fs.statSync(COVERAGE_FILE, { bigint: true, throwIfNoEntry: false })?.mtimeNs ?? null;
+}
+
 // Returns: the stamps by key; {} when the file is missing or unreadable.
 function readStamps(repo) {
     try {
@@ -108,12 +124,55 @@ function submoduleProblem(repo) {
     }
 }
 
-// Writes the stamp for a key, or drops it when stamp is null.
+// Returns: the path of the coverage.xml copy kept for a stamp key.
+function coverageCopy(repo, key) {
+    return path.join(repo.gitDir, `${COVERAGE_COPY}${key}.xml`);
+}
+
+// Writes the stamp for a key, or drops it and its coverage copy when stamp is
+// null. The stamp file is renamed into place, so a reader never sees half of it.
 function saveStamp(repo, key, stamp) {
     const stamps = readStamps(repo);
     if (stamp) stamps[key] = stamp;
-    else delete stamps[key];
-    fs.writeFileSync(path.join(repo.gitDir, STAMP_FILE), JSON.stringify(stamps));
+    else {
+        delete stamps[key];
+        fs.rmSync(coverageCopy(repo, key), { force: true });
+    }
+    const file = path.join(repo.gitDir, STAMP_FILE);
+    const temp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify(stamps));
+    fs.renameSync(temp, file);
+}
+
+// Copies ./coverage.xml into the git dir when the run wrote it, and else removes
+// any copy for the key, so that an older file is never restored.
+// Args:
+//   repo: the locate() result.
+//   key: the stamp key.
+//   before: coverageMtime() from before the run.
+// Returns: the hash of ./coverage.xml, or null when there is none.
+function keepCoverage(repo, key, before) {
+    const after = coverageMtime();
+    const copy = coverageCopy(repo, key);
+    if (after !== null && after !== before) fs.copyFileSync(COVERAGE_FILE, copy);
+    else fs.rmSync(copy, { force: true });
+    return coverageId();
+}
+
+// Puts back the coverage.xml of the stamped run, from a copy that still has the
+// stamped hash. There is no copy when the run did not write the file.
+// Args:
+//   repo: the locate() result.
+//   key: the stamp key.
+//   wanted: the hash of coverage.xml at the end of the run, or null for none.
+// Returns: null when ./coverage.xml is now as it was then, else the reason.
+function restoreCoverage(repo, key, wanted) {
+    if (wanted === coverageId()) return null;
+    const copy = coverageCopy(repo, key);
+    const data = wanted && fs.existsSync(copy) ? fs.readFileSync(copy) : null;
+    if (!data || sha(data) !== wanted) return `${COVERAGE_FILE} changed since the green run`;
+    fs.writeFileSync(COVERAGE_FILE, data);
+    return null;
 }
 
 // Returns: why a green run must not be stamped, or null when it may be.
@@ -135,6 +194,7 @@ function slowLimit() {
 // Returns: the command's exit status.
 function run(repo, command) {
     const before = treeId(repo);
+    const coverageBefore = coverageMtime();
     const start = Date.now();
     const key = stampKey(repo, command);
     saveStamp(repo, key, null);
@@ -143,22 +203,26 @@ function run(repo, command) {
     if (seconds >= slowLimit()) {
         process.stderr.write(`SLOW: the suite took ${seconds}s (limit ${slowLimit()}s). Report it; do not skip or delete tests.\n`);
     }
-    if (status !== 0) return status;
+    if (status !== 0) {
+        // An overlapping run of this command may have stamped it since the start.
+        saveStamp(repo, key, null);
+        return status;
+    }
     const reason = unstampable(repo, before);
     if (reason) process.stderr.write(`suite-stamp: not stamped, ${reason}\n`);
-    saveStamp(repo, key, reason ? null : { tree: before, coverage: coverageId(), at: Date.now(), seconds });
+    saveStamp(repo, key, reason ? null : { tree: before, coverage: keepCoverage(repo, key, coverageBefore), at: Date.now(), seconds });
     return status;
 }
 
-// Returns: why the stamp cannot be reused, or null when it can.
-function staleReason(repo, stamp) {
+// Returns: why the stamp cannot be reused, or null when it can. coverage.xml is
+//   restored only after every other check has passed.
+function staleReason(repo, key, stamp) {
     if (!stamp) return 'no green run of this command is recorded';
     if (Date.now() - stamp.at > TTL_MINUTES * 60 * 1000) return `the green run is older than ${TTL_MINUTES} minutes`;
     const problem = submoduleProblem(repo);
     if (problem) return problem;
     if (stamp.tree !== treeId(repo)) return 'the working tree changed since the green run';
-    if (stamp.coverage !== coverageId()) return `${COVERAGE_FILE} changed since the green run`;
-    return null;
+    return restoreCoverage(repo, key, stamp.coverage);
 }
 
 // Args:
@@ -166,8 +230,9 @@ function staleReason(repo, stamp) {
 //   command: the shell command.
 // Returns: 0 when the green run can be reused, else 1.
 function check(repo, command) {
-    const stamp = readStamps(repo)[stampKey(repo, command)];
-    const reason = staleReason(repo, stamp);
+    const key = stampKey(repo, command);
+    const stamp = readStamps(repo)[key];
+    const reason = staleReason(repo, key, stamp);
     if (reason) {
         process.stdout.write(`RUN: ${reason}\n`);
         return 1;

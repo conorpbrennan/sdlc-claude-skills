@@ -86,7 +86,7 @@ GATE lines below write these five as **GUARDS**.
 - `docs/plans/verification-stage/reports/`
 - `.claude-plugin/plugin.json` (the version bump)
 
-**No client data.** None is involved. Fixtures are synthetic scratch repos under `mktemp -d`.
+Fixtures are synthetic scratch repos under `mktemp -d`.
 
 ## 3. Owner decisions
 
