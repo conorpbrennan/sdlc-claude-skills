@@ -16,6 +16,12 @@
 
 ## History
 
+- 2026-12-29 `e1694e5` — review-timing: call the voided PASS count an estimate
+  - .claude-plugin/plugin.json
+  - README.md
+  - tools/analyze-review-timing.py
+  - tools/test-analyze-review-timing.js
+
 - 2026-12-29 `3fead0a` — tests-only deferral: review renames, exempt source and amends; show config warnings
   - .claude-plugin/plugin.json
   - README.md
