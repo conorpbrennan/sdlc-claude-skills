@@ -21,7 +21,26 @@ mode below.
 
 ## Auto mode
 
-Start no new agents until /clear. Leave running agents running.
+**Stop working.** From now until /clear the only job is the handoff. The
+session is cleared right after, so anything not in the file is lost.
+
+- Start nothing new: no new task, lookup, investigation or agent. Do not start
+  the next step of a sequence (a commit, a push, a merge). Leave running agents
+  running.
+- Finish what the main session itself already has under way: a call that is
+  running, or an edit half made. Finish it, do not extend it. For a background
+  command of the main session (not a sub-agent), wait up to 5 minutes for it to
+  end. If it is still running, record the command, where its output goes and
+  what to do with the result.
+- A message from the owner, or a notification, that arrives now is not worked
+  on, however small it looks. Record it in the file, the owner's words
+  verbatim, under Next action or Decisions. Tell the owner in one line that the
+  next session picks it up.
+- Capture what just happened before writing: results just received, findings and
+  answers not yet on disk, and anything said to the owner that they may reply
+  to.
+- If something arrives or finishes after the file is written, add it to the
+  file. After `ready`, run `ready` again.
 
 Ask the owner nothing. Follow Instructions and Rules, with these changes.
 
