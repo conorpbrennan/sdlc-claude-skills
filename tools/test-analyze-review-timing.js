@@ -106,7 +106,7 @@ assert.deepStrictEqual(asks, {
         { kind: 'same diff asked again', count: 1, by_marker: { 'after-block-same-diff': 1 } },
         { kind: 'diff hash not recorded', count: 1, by_marker: { 'not recorded': 1 } },
     ],
-    // A PASS written for a diff that then changed before the commit: a review spent on nothing.
+    // A PASS written for a diff that then changed before the commit (an estimate).
     passes_voided: 1,
 });
 
@@ -115,7 +115,8 @@ assert.match(asksText, /Review asks \(review-required blocks\): 8/);
 assert.match(asksText, /first ask for a change\s+3\s+marker: no-marker=2, pass-other-diff=1/);
 assert.match(asksText, /diff changed since the last ask\s+3\s+marker: after-block-other-diff=1, not recorded=1, pass-other-diff=1/);
 assert.match(asksText, /same diff asked again\s+1\s+marker: after-block-same-diff=1/);
-assert.match(asksText, /A PASS was written and the diff then changed before the commit: 1/);
+// An approve does not prove a commit landed, so the count says it is an estimate.
+assert.match(asksText, /A PASS was written and the diff then changed before the commit \(estimate\): 1\n\s+Too high after a commit from your own terminal \(the hook does not see it\); too low when another gate \(hygiene\) blocks an approved commit\./);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('analyze-review-timing tests: ok');

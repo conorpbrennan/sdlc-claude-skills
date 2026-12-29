@@ -167,7 +167,10 @@ def review_asks(review_ends: list[dict]) -> dict:
         {'total', 'kinds': [{'kind', 'count', 'by_marker'}], 'passes_voided'}.
         by_marker counts the marker state the hook logged (`detail`).
         passes_voided counts asks for a changed diff that found a PASS written
-        for the earlier one: a review whose result was never used.
+        for the earlier one. It only estimates the reviews whose result was
+        never used, because an approve does not prove a commit landed. Too
+        high: the hook does not see a commit from the user's own terminal.
+        Too low: another gate (hygiene) can block an approved commit.
     """
     counts: Counter[str] = Counter()
     markers: dict[str, Counter[str]] = defaultdict(Counter)
@@ -373,7 +376,9 @@ def print_asks(report: dict) -> None:
     for row in asks['kinds']:
         marker = ', '.join(f'{k}={v}' for k, v in row['by_marker'].items())
         print(f"  {row['kind']:<34}  {row['count']:>4}  marker: {marker}")
-    print(f"  A PASS was written and the diff then changed before the commit: {asks['passes_voided']}")
+    print(f"  A PASS was written and the diff then changed before the commit (estimate): {asks['passes_voided']}")
+    print('    Too high after a commit from your own terminal (the hook does not see it); '
+          'too low when another gate (hygiene) blocks an approved commit.')
 
 
 def print_report(report: dict, since: datetime | None = None) -> None:

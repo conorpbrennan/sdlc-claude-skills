@@ -16,6 +16,13 @@
 
 ## History
 
+- 2026-12-29 `3fead0a` — tests-only deferral: review renames, exempt source and amends; show config warnings
+  - .claude-plugin/plugin.json
+  - README.md
+  - skills/code-review-pre-commit/SKILL.md
+  - src/hooks/pre-commit-review.js
+  - src/hooks/test-defer-tests-only.js
+
 - 2026-12-29 `6a78b1e` — deferTestsOnlyReview: on by default
   - .claude-plugin/plugin.json
   - .claude/sdlc-review.json.example
