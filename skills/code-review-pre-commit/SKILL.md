@@ -81,6 +81,11 @@ timing log (`source=override`).
 The staged diff (`git diff --cached -U10`). If files are named, only their
 staged portions. The reviewer reads the containing function around each
 hunk and nothing more, per its own definition.
+
+When the hook's message says the commit before this one is a tests-only commit
+and gives a `git show <sha>` command, that commit had no review of its own
+(`deferTestsOnlyReview`). Put the command in the reviewer's brief and say the
+tests it adds are in scope. The marker still covers the staged diff only.
 </scope>
 
 <rounds>
@@ -217,6 +222,6 @@ the user, as in the rounds policy.
 `src/hooks/pre-commit-review.js` runs its fast paths before this skill is
 dispatched and writes `PASS\n<diff_hash>\n<cov_hash>\n<tag>` to
 `.git/.claude-last-review` itself when one approves (tags `trivial-diff`,
-`presentational`, `thresholds-met`, `thresholds-met-empty-gap`). The skill
-is invoked only when none of them fires. The retry after a review is
+`presentational`, `thresholds-met`, `thresholds-met-empty-gap`,
+`tests-only-deferred`). The skill is invoked only when none of them fires. The retry after a review is
 approved by the marker's hashes matching the index, and by nothing else.

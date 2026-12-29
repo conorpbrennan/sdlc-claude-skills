@@ -2,6 +2,7 @@
 
 Reads ~/.claude/code-review-timing.jsonl (override with --log-path) and prints
 per-gate fast-path rates, the causes behind the blocks that record one,
+why each review was asked for,
 expensive-phase percentiles, and per-repo hygiene check distributions.
 
 Stdlib only — runnable from any conda env.
@@ -125,6 +126,81 @@ def block_causes(review_ends: list[dict]) -> list[dict]:
     ]
 
 
+ASK_VIA = 'review-required'
+ASK_FIRST = 'first ask for a change'
+ASK_CHANGED = 'diff changed since the last ask'
+ASK_SAME = 'same diff asked again'
+ASK_NO_HASH = 'diff hash not recorded'
+ASK_KINDS = (ASK_FIRST, ASK_CHANGED, ASK_SAME, ASK_NO_HASH)
+# The marker state the hook logs when a PASS exists for a diff other than the staged one.
+MARKER_PASS_OTHER_DIFF = 'pass-other-diff'
+
+
+def ask_kind(e: dict, pending: set[str]) -> str:
+    """Classify one review-required block against the asks still open in its repo.
+
+    Args:
+        e: the hook.end event.
+        pending: diff hashes asked for in this repo since its last approve.
+    Returns:
+        One of ASK_KINDS.
+    """
+    diff = e.get('diff_hash_prefix')
+    if not diff:
+        return ASK_NO_HASH
+    if diff in pending:
+        return ASK_SAME
+    return ASK_CHANGED if pending else ASK_FIRST
+
+
+def review_asks(review_ends: list[dict]) -> dict:
+    """Say why each review was asked for.
+
+    Reads the review hook's hook.end events in time order, one repo at a
+    time. An approve closes the asks open in that repo. A review-required
+    block is then the first ask for a change, a repeat for the same diff, or
+    an ask for a diff that changed while an earlier ask was still open.
+
+    Args:
+        review_ends: the review hook's hook.end events.
+    Returns:
+        {'total', 'kinds': [{'kind', 'count', 'by_marker'}], 'passes_voided'}.
+        by_marker counts the marker state the hook logged (`detail`).
+        passes_voided counts asks for a changed diff that found a PASS written
+        for the earlier one. It only estimates the reviews whose result was
+        never used, because an approve does not prove a commit landed. Too
+        high: the hook does not see a commit from the user's own terminal.
+        Too low: another gate (hygiene) can block an approved commit.
+    """
+    counts: Counter[str] = Counter()
+    markers: dict[str, Counter[str]] = defaultdict(Counter)
+    pending: dict[str | None, set[str]] = defaultdict(set)
+    voided = 0
+    for e in sorted(review_ends, key=lambda x: str(x.get('ts') or '')):
+        repo = e.get('repo')
+        if e.get('decision') == 'approve':
+            pending[repo].clear()
+            continue
+        if e.get('via') != ASK_VIA:
+            continue
+        kind = ask_kind(e, pending[repo])
+        marker = e.get('detail') or NOT_RECORDED
+        counts[kind] += 1
+        markers[kind][marker] += 1
+        if kind == ASK_CHANGED and marker == MARKER_PASS_OTHER_DIFF:
+            voided += 1
+        if e.get('diff_hash_prefix'):
+            pending[repo].add(e['diff_hash_prefix'])
+    return {
+        'total': sum(counts.values()),
+        'kinds': [
+            {'kind': k, 'count': counts[k], 'by_marker': dict(sorted(markers[k].items()))}
+            for k in ASK_KINDS if counts[k]
+        ],
+        'passes_voided': voided,
+    }
+
+
 def log_span(events: list[dict]) -> dict:
     """Give the first and last timestamps among the events read.
 
@@ -160,6 +236,7 @@ def summarise(events: list[dict]) -> dict:
         # current names
         'marker-match', 'classifier-trivial-diff', 'classifier-presentational',
         'coverage-thresholds-met', 'coverage-thresholds-met-empty-gap',
+        'tests-only-deferred',
         # names written before the checks were renamed (Sep 2026)
         'gate3a-hash-match', 'gate3b-trivial-diff', 'gate3b-presentational',
         'gate3c-thresholds-met', 'gate3c-thresholds-met-empty-gap',
@@ -220,6 +297,7 @@ def summarise(events: list[dict]) -> dict:
         'event_count': len(events),
         'log_span': log_span(events),
         'block_causes': block_causes(review_ends),
+        'review_asks': review_asks(review_ends),
         'review_hook_runs': total_commits,
         'fast_path_hit_rate': (fast_hits / total_commits) if total_commits else None,
         'via_breakdown': [
@@ -289,6 +367,20 @@ def print_causes(report: dict) -> None:
         print(f"  {row['via']:<26}  {row['count']:>4}  {row['detail']}  {who}")
 
 
+def print_asks(report: dict) -> None:
+    """Print why each review was asked for, one line per kind."""
+    asks = report['review_asks']
+    if not asks['total']:
+        return
+    print(f"\nReview asks (review-required blocks): {asks['total']}")
+    for row in asks['kinds']:
+        marker = ', '.join(f'{k}={v}' for k, v in row['by_marker'].items())
+        print(f"  {row['kind']:<34}  {row['count']:>4}  marker: {marker}")
+    print(f"  A PASS was written and the diff then changed before the commit (estimate): {asks['passes_voided']}")
+    print('    Too high after a commit from your own terminal (the hook does not see it); '
+          'too low when another gate (hygiene) blocks an approved commit.')
+
+
 def print_report(report: dict, since: datetime | None = None) -> None:
     print(f"Events in window: {report['event_count']}")
     print_span(report, since)
@@ -306,6 +398,7 @@ def print_report(report: dict, since: datetime | None = None) -> None:
             p95 = fmt_ms(row.get('p95_ms'))
             print(f"  {row['via']:<30}  {row['count']:>4}  ({share:>5.1f}%)  p50 {p50:<6}  p95 {p95}")
         print_causes(report)
+        print_asks(report)
 
     print('\nExpensive phases (when they fire):')
     ep = report['expensive_phases']

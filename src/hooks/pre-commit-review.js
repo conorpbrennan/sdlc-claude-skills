@@ -30,6 +30,10 @@
 //   classifier         -> approve a diff whose every changed line is blank or
 //                         a whole comment (or, opt-in, a few non-trivial lines
 //                         confined to presentational paths); writes the marker.
+//   tests-only         -> unless deferTestsOnlyReview (user file only) is false:
+//                         approve a commit whose staged code is only test files
+//                         that add test code. The review of the next commit is
+//                         told to read it. Writes the marker.
 //   coverage           -> Python repos with coverage.xml: approve when
 //                         diff-cover and branch thresholds are met; block
 //                         with a gap-patching message when they are not;
@@ -90,6 +94,19 @@ const COV_WAIT_DEFAULT_MS = 120 * 1000;
 const LOG_DETAIL_MAX_CHARS = 80;
 // The timing log's `agent` when the hook did not fire inside a sub-agent.
 const AGENT_MAIN = 'main';
+// The gate name, and marker tag, of a tests-only commit approved with no review.
+const VIA_TESTS_ONLY_DEFERRED = 'tests-only-deferred';
+// The timing log's `detail` on a review-required block (markerStateForLog).
+const MARKER_STATE = Object.freeze({
+    NONE: 'no-marker',
+    PASS_EXPIRED: 'pass-expired',
+    PASS_NOT_ACCEPTED: 'pass-not-accepted',
+    PASS_OTHER_DIFF: 'pass-other-diff',
+    PASS_OTHER_COVERAGE: 'pass-other-coverage',
+    BLOCK_SAME_DIFF: 'after-block-same-diff',
+    BLOCK_OTHER_DIFF: 'after-block-other-diff',
+    UNREADABLE: 'marker-unreadable',
+});
 // Ceiling for the code-only staged diff read. Node's execSync default is
 // 1 MiB, which a fixture-heavy commit overflowed in Sep 2026; the read threw,
 // was treated as an empty diff, and the commit was approved as trivial.
@@ -124,6 +141,31 @@ function approve() {
 // Args: reason - a block reason. Returns: it on one line, cut to LOG_DETAIL_MAX_CHARS.
 function logDetail(reason) {
     return String(reason || '').replace(/\s+/g, ' ').trim().slice(0, LOG_DETAIL_MAX_CHARS);
+}
+
+// Names what the review marker held when a review was asked for, for the timing
+// log. /sdlc:review-timing groups review-required blocks by it, which shows
+// whether a review was asked for again because a PASS aged out, the diff or
+// coverage.xml changed after it, or no review had run.
+//
+// Args:
+//   markerBody: the marker file's text, or null when there is no file.
+//   fresh: the marker is within MARKER_MAX_AGE_MS.
+//   diffHash: the staged diff's hash, or null when it could not be read.
+//   covHash: coverage.xml's hash, or 'none'.
+// Returns:
+//   one of the MARKER_STATE values.
+function markerStateForLog(markerBody, fresh, diffHash, covHash) {
+    if (markerBody === null) return MARKER_STATE.NONE;
+    const parts = markerBody.split('\n');
+    const sameDiff = !!diffHash && parts[1] === diffHash;
+    if (parts[0] === 'PASS') {
+        if (!sameDiff) return MARKER_STATE.PASS_OTHER_DIFF;
+        if (parts[2] !== covHash) return MARKER_STATE.PASS_OTHER_COVERAGE;
+        return fresh ? MARKER_STATE.PASS_NOT_ACCEPTED : MARKER_STATE.PASS_EXPIRED;
+    }
+    if (parts[0] === 'BLOCK') return sameDiff ? MARKER_STATE.BLOCK_SAME_DIFF : MARKER_STATE.BLOCK_OTHER_DIFF;
+    return MARKER_STATE.UNREADABLE;
 }
 
 function isFileFresh(filePath, maxAge) {
@@ -734,37 +776,126 @@ function readTestDiff(revs, testPaths, cwd) {
     }
 }
 
-// Was the commit before the one being made a test-only commit that added test
-// code (tddOrder.isTestOnlyCommit)? That commit is HEAD, or HEAD~1 for an amend,
-// which rewrites HEAD. This lets a change split into two commits, test first,
-// pass: the implementation commit alone has no test path and reads as `no_tests`.
-// Only the commit directly before counts, so one test commit licenses one more.
-// A merge is never test-only. Any read that fails answers false, which leaves
-// the `no_tests` block standing.
+// The paths of commit `rev` when it is a test-only commit that added test code
+// (tddOrder.isTestOnlyCommit). A merge is never test-only.
 //
 // Args:
-//   isAmend: the command amends HEAD.
+//   rev: the revision to read.
 //   toplevel: the repository's toplevel, where repo-relative paths resolve.
 // Returns:
-//   boolean.
-function priorCommitIsTestOnly(isAmend, toplevel) {
+//   string[] of both sides of every rename, or null when the commit is not
+//   test-only or any read failed.
+function testOnlyCommitPaths(rev, toplevel) {
     const cwd = toplevel || undefined;
-    const rev = gitRead.gitRead(['rev-list', '--parents', '-n', '1', isAmend ? 'HEAD~1' : 'HEAD', '--'], { cwd });
-    if (rev.out === null || !rev.out.trim()) return false;
-    const [commit, ...parents] = rev.out.trim().split(/\s+/);
-    if (parents.length > 1) return false;
+    const list = gitRead.gitRead(['rev-list', '--parents', '-n', '1', rev, '--'], { cwd });
+    if (list.out === null || !list.out.trim()) return null;
+    const [commit, ...parents] = list.out.trim().split(/\s+/);
+    if (parents.length > 1) return null;
     let parent = parents[0];
     if (!parent) {
         const empty = gitRead.gitRead(['hash-object', '-t', 'tree', '/dev/null'], { cwd });
-        if (empty.out === null || !empty.out.trim()) return false;
+        if (empty.out === null || !empty.out.trim()) return null;
         parent = empty.out.trim();
     }
     const names = gitRead.gitRead(['diff', '--name-only', '-z', '--no-renames', parent, commit], { cwd });
-    if (names.out === null) return false;
+    if (names.out === null) return null;
     const paths = gitRead.splitNul(names.out);
     const testPaths = paths.filter(tddOrder.isTestFile);
-    if (testPaths.length === 0) return false;
-    return tddOrder.isTestOnlyCommit(paths, readTestDiff([parent, commit], testPaths, cwd).text);
+    if (testPaths.length === 0) return null;
+    const diff = readTestDiff([parent, commit], testPaths, cwd).text;
+    return tddOrder.isTestOnlyCommit(paths, diff) ? paths : null;
+}
+
+// Was the commit before the one being made a test-only commit? That commit is
+// HEAD, or HEAD~1 for an amend, which rewrites HEAD. This lets a change split
+// into two commits, test first, pass: the implementation commit alone has no
+// test path and reads as `no_tests`. Only the commit directly before counts, so
+// one test commit licenses one more. Any read that fails answers false, which
+// leaves the `no_tests` block standing.
+//
+// Args:
+//   isAmend: the command amends HEAD.
+//   toplevel: the repository's toplevel.
+// Returns:
+//   boolean.
+function priorCommitIsTestOnly(isAmend, toplevel) {
+    return testOnlyCommitPaths(isAmend ? 'HEAD~1' : 'HEAD', toplevel) !== null;
+}
+
+// Is every source path a test file? The review deferral is stricter than the
+// TDD gate: `exempt_paths` excuses a file from needing a test, not from review.
+//
+// Args:
+//   paths: repo-relative paths.
+// Returns:
+//   boolean.
+function everySourcePathIsTest(paths) {
+    return paths.every(p => tddOrder.isTestFile(p) || !sourceFiles.isSourcePath(p));
+}
+
+// Is the staged commit tests-only: at least one test path, no other source path,
+// and a staged test diff that adds test code? A rename counts as both its old
+// and its new path. Any read that fails answers false, which leaves the review
+// standing.
+//
+// Args:
+//   toplevel: the repository's toplevel, where repo-relative paths resolve.
+// Returns:
+//   boolean.
+function stagedIsTestsOnly(toplevel) {
+    const r = gitRead.gitRead(['diff', '--cached', '--name-only', '-z', '--no-renames'],
+        { maxBuffer: DIFF_MAX_BUFFER_BYTES });
+    if (r.out === null) return false;
+    const paths = gitRead.splitNul(r.out);
+    const testPaths = paths.filter(tddOrder.isTestFile);
+    if (testPaths.length === 0 || !everySourcePathIsTest(paths)) return false;
+    return tddOrder.isTestOnlyCommit(paths, readStagedTestDiff(testPaths, false, toplevel).text);
+}
+
+// The line that tells a review to read commit `rev`, if deferTestsOnlyReview
+// could have let it through with no review of its own.
+//
+// Args:
+//   rev: the revision to read.
+//   label: how the line names the commit.
+//   toplevel: the repository's toplevel.
+// Returns:
+//   the line with a trailing space, or '' when the commit was not deferrable.
+function deferredCommitLine(rev, label, toplevel) {
+    const paths = testOnlyCommitPaths(rev, toplevel);
+    if (paths === null || !everySourcePathIsTest(paths)) return '';
+    const short = gitRead.gitRead(['rev-parse', '--short', rev], { cwd: toplevel || undefined });
+    const sha = short.out && short.out.trim() ? short.out.trim() : rev;
+    return label + ' (' + sha + ') is a tests-only commit, which ' +
+        reviewConfig.DEFER_TESTS_ONLY_KEY + ' lets through with no review of its own. ' +
+        'Have the reviewer read it too: git show ' + sha + '. ';
+}
+
+// The deferred commits a review must also read: the one before the commit being
+// made and, for an amend, the HEAD being rewritten, whose content the staged
+// diff does not show.
+//
+// Args:
+//   isAmend: the command amends HEAD, so the commit before is HEAD~1.
+//   toplevel: the repository's toplevel.
+// Returns:
+//   the lines, or '' when neither commit is a deferred one.
+function deferredTestsLine(isAmend, toplevel) {
+    const before = deferredCommitLine(isAmend ? 'HEAD~1' : 'HEAD', 'The commit before this one', toplevel);
+    if (!isAmend) return before;
+    return before + deferredCommitLine('HEAD', 'The commit being amended', toplevel);
+}
+
+// Resolves deferTestsOnlyReview and writes the resolver's warnings to stderr.
+//
+// Args:
+//   toplevel: the repository's toplevel.
+// Returns:
+//   boolean: whether a tests-only commit may be deferred.
+function deferTestsOnlyEnabled(toplevel) {
+    const read = reviewConfig.resolveDeferTestsOnly({ repoRoot: toplevel });
+    for (const w of read.warnings) process.stderr.write('pre-commit-review: ' + w + '\n');
+    return read.enabled;
 }
 
 // Does `name` occur in `text` as a whole word (not inside a longer identifier)?
@@ -1307,6 +1438,22 @@ function main() {
         }
     }
 
+    // Tests-only deferral, on by default. A commit whose staged code is only test files
+    // that add test code is approved with no review of its own: a test-first
+    // change is two commits, and reviewing each cost two full reviews. The
+    // review of the next commit is told to read this one (deferredTestsLine).
+    // It needs a diff the classifier can read, like the fast path above, and it
+    // never applies to an amend, which rewrites a commit that may hold more.
+    const deferTestsOnly = deferTestsOnlyEnabled(toplevel);
+    const diffReadable = diffRead.text !== null && codeFiles.every(classifierUnderstands);
+    if (deferTestsOnly && diffReadable && tddAllowsFastPath && !shape.amend && stagedIsTestsOnly(toplevel)) {
+        writeMarker(MARKER_FILE, diffHash, covHash, VIA_TESTS_ONLY_DEFERRED);
+        appendFastPassLog(gitDir, VIA_TESTS_ONLY_DEFERRED, (diffHash || '').slice(0, 8), codeFiles.length);
+        endHook('approve', { via: VIA_TESTS_ONLY_DEFERRED });
+        approve();
+    }
+    const deferredLine = deferTestsOnly ? deferredTestsLine(!!shape.amend, toplevel) : '';
+
     // Coverage: hook-level threshold check (Python only, coverage.xml must exist).
     // Passes if diff-cover exits 0 AND per-file branch coverage on staged
     // files meets the policy threshold AND coverage.xml is fresher than any
@@ -1488,7 +1635,7 @@ function main() {
 
     // Review required: nothing above approved. Write the lock and say how to proceed.
     timingLog.logEvent('review.requested', { ...hookMeta, via: 'review-required' });
-    writeLock(LOCK_FILE, diffHash, fastPathSkipNote + declaredRefactorLine(tddGate));
+    writeLock(LOCK_FILE, diffHash, fastPathSkipNote + deferredLine + declaredRefactorLine(tddGate));
     const fileList = codeFiles.map(sanitizePath).join(', ');
     let reason;
     if (markerFresh && markerBody === '') {
@@ -1506,10 +1653,11 @@ function main() {
     writeBlockMarker(MARKER_FILE, diffHash, coveragePath, 'review-required: ' + reason.split('\n')[0].slice(0, 120));
     block('review-required', reason,
         'PRE_COMMIT_REVIEW: ' + fastPathSkipNote + 'Run ' + REVIEW_CMD + ' --fresh on the ' +
-        'staged files: ' + fileList + semanticNote + '. ' + declaredRefactorLine(tddGate) + testsAddedLine(diffRead.text, policy.max_tests_per_commit) + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
+        'staged files: ' + fileList + semanticNote + '. ' + deferredLine + declaredRefactorLine(tddGate) + testsAddedLine(diffRead.text, policy.max_tests_per_commit) + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
         ' On TDD_GATE: PASS run exactly: ' + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
         TAG_NOTE + '. On TDD_GATE: FAIL do not write the marker. Either way, record the round by running ' +
-        'exactly: ' + TIMING_CMD + ' (fill in the placeholders).');
+        'exactly: ' + TIMING_CMD + ' (fill in the placeholders).',
+        markerStateForLog(markerBody, markerFresh, diffHash, covHash));
 }
 
 if (require.main === module) {
@@ -1518,6 +1666,7 @@ if (require.main === module) {
 
 module.exports = {
     COV_WAIT_DEFAULT_MS,
+    markerStateForLog,
     briefPathList,
     ...classifier,
     SOURCE_EXTENSIONS,

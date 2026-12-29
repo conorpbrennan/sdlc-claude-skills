@@ -4,7 +4,7 @@ argument-hint: [--days N] [--repo PATH] [--json]
 ---
 
 <objective>
-Print a summary of the code review / TDD timing log (`~/.claude/code-review-timing.jsonl`), showing fast-path hit rate, per-gate breakdown, the cause and agent behind each command-shape and TDD block, the span the log covers, expensive-phase percentiles (coverage regen, diff-cover, inferred sub-agent review), and per-repo hygiene check durations. Use this to find where to optimize.
+Print a summary of the code review / TDD timing log (`~/.claude/code-review-timing.jsonl`), showing fast-path hit rate, per-gate breakdown, the cause and agent behind each command-shape and TDD block, why each review was asked for, the span the log covers, expensive-phase percentiles (coverage regen, diff-cover, inferred sub-agent review), and per-repo hygiene check durations. Use this to find where to optimize.
 </objective>
 
 <arguments>
