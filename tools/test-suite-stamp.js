@@ -64,9 +64,14 @@ const copies = (repo) => fs.readdirSync(path.join(repo.dir, '.git'))
 test('check after a green run, by what changed since', () => {
     const FULL = '<full/>\n';
     const PART = '<partial/>\n';
+    const OLD = '<old/>\n';
+    const WRITES = CMD + " && printf '<full/>\\n' > coverage.xml";
     const rm = (r) => fs.rmSync(path.join(r.dir, 'coverage.xml'));
     const rewrite = (r) => write(r, 'coverage.xml', PART);
-    // [name, change, check's exit, coverage.xml after check, what the run found]
+    // A run that writes coverage.xml over `found`, and one that leaves it alone.
+    const wrote = (found = null) => ({ cmd: WRITES, found, kept: 1 });
+    const none = (found = null) => ({ cmd: CMD, found, kept: 0 });
+    // [name, change, check's exit, coverage.xml after check, the run]
     const rows = [
         ['nothing', () => {}, 0, FULL],
         ['feature record edited', (r) => write(r, 'features/f.md', 'new\n'), 0, FULL],
@@ -86,14 +91,25 @@ test('check after a green run, by what changed since', () => {
             for (const f of copies(r)) fs.writeFileSync(f, 'other\n');
         }, 1, PART],
         ['coverage.xml deleted, copy gone', (r) => { rm(r); copies(r).forEach((f) => fs.rmSync(f)); }, 1, null],
-        ['coverage.xml appears after a run without one', rewrite, 1, PART, null],
+        ['run overwrote an older file', rewrite, 0, FULL, wrote(OLD)],
+        ['run rewrote identical content', rm, 0, FULL, wrote(FULL)],
+        ['run wrote none, file untouched', () => {}, 0, OLD, none(OLD)],
+        ['run wrote none, file then rewritten', rewrite, 1, PART, none(OLD)],
+        ['run wrote none, file then deleted', rm, 1, null, none(OLD)],
+        ['coverage.xml appears after a run without one', rewrite, 1, PART, none()],
     ];
-    for (const [name, change, expected, after, found = FULL] of rows) {
+    for (const [name, change, expected, after, { cmd, found, kept } = wrote()] of rows) {
         const repo = makeRepo();
-        if (found) write(repo, 'coverage.xml', found);
-        assert.strictEqual(suite(repo, 'run', CMD).status, 0, name);
+        if (found) {
+            write(repo, 'coverage.xml', found);
+            // Backdated, so a rewrite during the run always moves the mtime.
+            const then = new Date('2026-01-01T00:00:00Z');
+            fs.utimesSync(path.join(repo.dir, 'coverage.xml'), then, then);
+        }
+        assert.strictEqual(suite(repo, 'run', cmd).status, 0, name);
+        assert.strictEqual(copies(repo).length, kept, name);
         change(repo);
-        assert.strictEqual(suite(repo, 'check', CMD).status, expected, name);
+        assert.strictEqual(suite(repo, 'check', cmd).status, expected, name);
         assert.strictEqual(read(repo, 'coverage.xml'), after, name);
     }
 });

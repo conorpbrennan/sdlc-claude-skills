@@ -65,8 +65,9 @@ None.
    If a plan names a full-suite command, use it character for character.
    Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background.
    Then run `node <suite-stamp> check --cmd-file <file>`. Exit 0 means that
-   command already passed on this exact tree; it puts back that run's
-   `coverage.xml` if the file was changed or deleted since. Exit 1 means it has to run. Exit 2: show the stderr text and stop.
+   command already passed on this exact tree. `check` can write `coverage.xml`
+   in the working tree: if that run wrote the file and it was changed or
+   deleted since, it is put back. Exit 1 means it has to run. Exit 2: show the stderr text and stop.
 5. Dispatch ONE `sdlc:verifier` sub-agent (`subagent_type:
    "sdlc:verifier"`). Its prompt carries the feature record path, the
    requirement, the acceptance criteria copied verbatim from the record
@@ -99,8 +100,9 @@ None.
 ## Constraints
 
 - Read-only except for the recorder, which writes the feature record and
-  the marker, and the preflight `defer`, which moves criteria to
-  `## Deferred` in the feature record.
+  the marker, the preflight `defer`, which moves criteria to
+  `## Deferred` in the feature record, and `suite-stamp.js check`, which can
+  write `coverage.xml`.
 - The criteria go to the verifier exactly as the record holds them: no
   rewording, summarising or reordering.
 - Do not retry a FAIL or an UNVERIFIED row to coax a PASS.

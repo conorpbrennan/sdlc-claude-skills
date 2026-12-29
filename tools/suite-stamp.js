@@ -3,16 +3,17 @@
 //
 //   suite-stamp.js run   --cmd-file <file>
 //     Runs the one-line command in the file with bash -e and pipefail. A green run that left the tree unchanged is
-//     stamped in <git dir>/.claude-suite-stamps.json, and the coverage.xml it left
-//     is copied into the git dir. Exits with the command's status, and says SLOW
+//     stamped in <git dir>/.claude-suite-stamps.json, and a coverage.xml it wrote
+//     (created, or gave a new mtime) is copied into the git dir. Exits with the command's status, and says SLOW
 //     when it took longer than five minutes. The command's stamp is dropped before
 //     it starts and again when it ends red, so a red or killed run leaves none.
 //     Not covered: a green run of the same command that ends after a red one still
 //     stamps, as does one that ended while a run that was later killed was going.
 //   suite-stamp.js check --cmd-file <file>
-//     Exits 0 when that command is stamped green on the current tree, after putting
-//     back the coverage.xml that run left if it was changed or deleted; else 1 with
-//     the reason. Exits 2 on bad usage or outside a repository.
+//     Exits 0 when that command is stamped green on the current tree and coverage.xml
+//     is as it was at the end of that run. When the run wrote coverage.xml and it
+//     has since changed or gone, the run's copy is written back first. A file the
+//     run did not write is never restored. Else exits 1 with the reason. Exits 2 on bad usage or outside a repository.
 //
 // The tree is every tracked and untracked, non-ignored file. Feature records, the
 // plan run's tracker and reports (run/tracker.md, run/reports/*.md) and coverage
@@ -93,6 +94,11 @@ function coverageId() {
     return fs.existsSync(COVERAGE_FILE) ? sha(fs.readFileSync(COVERAGE_FILE)) : null;
 }
 
+// Returns: the mtime of ./coverage.xml in nanoseconds, or null when there is none.
+function coverageMtime() {
+    return fs.statSync(COVERAGE_FILE, { bigint: true, throwIfNoEntry: false })?.mtimeNs ?? null;
+}
+
 // Returns: the stamps by key; {} when the file is missing or unreadable.
 function readStamps(repo) {
     try {
@@ -138,20 +144,28 @@ function saveStamp(repo, key, stamp) {
     fs.renameSync(temp, file);
 }
 
-// Copies ./coverage.xml into the git dir.
-// Returns: the hash of what was copied, or null when there is no coverage.xml.
-function keepCoverage(repo, key) {
-    if (!fs.existsSync(COVERAGE_FILE)) return null;
-    const data = fs.readFileSync(COVERAGE_FILE);
-    fs.writeFileSync(coverageCopy(repo, key), data);
-    return sha(data);
+// Copies ./coverage.xml into the git dir when the run wrote it, and else removes
+// any copy for the key, so that an older file is never restored.
+// Args:
+//   repo: the locate() result.
+//   key: the stamp key.
+//   before: coverageMtime() from before the run.
+// Returns: the hash of ./coverage.xml, or null when there is none.
+function keepCoverage(repo, key, before) {
+    const after = coverageMtime();
+    const copy = coverageCopy(repo, key);
+    if (after !== null && after !== before) fs.copyFileSync(COVERAGE_FILE, copy);
+    else fs.rmSync(copy, { force: true });
+    return coverageId();
 }
 
 // Puts back the coverage.xml of the stamped run, from a copy that still has the
-// stamped hash.
+// stamped hash. There is no copy when the run did not write the file.
 // Args:
-//   wanted: the stamped hash, or null when the run left no coverage.xml.
-// Returns: null when ./coverage.xml is now as the run left it, else the reason.
+//   repo: the locate() result.
+//   key: the stamp key.
+//   wanted: the hash of coverage.xml at the end of the run, or null for none.
+// Returns: null when ./coverage.xml is now as it was then, else the reason.
 function restoreCoverage(repo, key, wanted) {
     if (wanted === coverageId()) return null;
     const copy = coverageCopy(repo, key);
@@ -180,6 +194,7 @@ function slowLimit() {
 // Returns: the command's exit status.
 function run(repo, command) {
     const before = treeId(repo);
+    const coverageBefore = coverageMtime();
     const start = Date.now();
     const key = stampKey(repo, command);
     saveStamp(repo, key, null);
@@ -195,7 +210,7 @@ function run(repo, command) {
     }
     const reason = unstampable(repo, before);
     if (reason) process.stderr.write(`suite-stamp: not stamped, ${reason}\n`);
-    saveStamp(repo, key, reason ? null : { tree: before, coverage: keepCoverage(repo, key), at: Date.now(), seconds });
+    saveStamp(repo, key, reason ? null : { tree: before, coverage: keepCoverage(repo, key, coverageBefore), at: Date.now(), seconds });
     return status;
 }
 

@@ -762,7 +762,9 @@ path and the path of `suite-stamp.js` (`tools/`, two levels above this skill's
 directory) in every implementer prompt. It is run as
 `suite-stamp.js run --cmd-file <file>` and reused with `check`: a green run
 counts until the tree or the command changes, or an hour passes. `check` puts
-back the run's `coverage.xml` if it was changed or deleted since. Writing
+back a `coverage.xml` the run wrote if it was changed or deleted since; one the
+run did not write is not restored, and a change to it means the suite runs
+again. Writing
 `run/tracker.md` or a report under `run/reports/` (§19) does not change the
 tree it compares; a tracker kept anywhere else does.
 

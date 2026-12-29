@@ -9,7 +9,7 @@
 ## Acceptance
 
 1. After a green `suite-stamp.js run`, writing a plan run report under `run/reports/` or updating the tracker leaves `check` printing `REUSE`.
-2. After a green run that wrote `coverage.xml`, deleting or rewriting that file leaves `check` printing `REUSE` and restores the file the run left.
+2. After a green run that wrote a coverage report, deleting or rewriting that report leaves `check` printing `REUSE` and restores the report the run left.
 3. When two runs of one command overlap and one of them ends red after the other ended green, `check` exits 1.
 4. `node --test tools/test-suite-stamp.js` exits 0.
 
