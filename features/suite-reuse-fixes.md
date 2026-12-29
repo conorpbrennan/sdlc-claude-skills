@@ -25,4 +25,11 @@
 
 ## History
 
-<!-- populated on commit -->
+- 2026-12-29 `02e2098` — suite-stamp: keep a green run reusable and drop it when an overlapping run ends red
+  - .claude-plugin/plugin.json
+  - README.md
+  - agents/verifier.md
+  - commands/verify.md
+  - skills/plan-spec/reference.md
+  - tools/suite-stamp.js
+  - tools/test-suite-stamp.js

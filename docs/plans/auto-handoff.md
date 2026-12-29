@@ -72,7 +72,7 @@ Apply to every step. A step does not repeat them.
   `SDLC_AUTO_HANDOFF_DIR` to a `fs.mkdtempSync` sandbox. No test reads the owner's `~/.claude`. Every
   `test-*.js` under `src/`, `src/hooks/` and `tools/` calls `isolateGitEnv()`
   (`src/test-suite-isolation.js`).
-- No client data: findings, reports and the tracker hold field names, counts and fixed labels. Never a
+- Findings, reports and the tracker hold field names, counts and fixed labels. Never a
   session id, prompt text, transcript path or env value.
 - Harness facts. The gates read every Bash command, a sub-agent's included: write files with Write or
   Edit, never a heredoc; keep `$(` out of any command that names a commit. A sub-agent's cwd resets:
@@ -429,7 +429,7 @@ WHAT TO BUILD:
   is the branch; the filename adds `-<first 8 of id>`
   before `.md`; step 2 adds `node <plugin>/src/hooks/auto-handoff-cli.js agents --session <id>`.
 - In flight, one entry per ledger agent, written so a session with no other context understands it:
-  id (and name), type, what it was asked (from the ledger `description` and `prompt`, no client data),
+  id (and name), type, what it was asked (from the ledger `description` and `prompt`),
   why, messages sent to it, its latest report or `no report yet`, `may have finished` when flagged,
   where the report lands, what to do with its result, and that it can be messaged or stopped by id. Next
   action carries any question the session had not yet asked the owner.

@@ -76,7 +76,6 @@ Apply to every step. A step does not repeat them.
   session reads the handoff, writes the step brief, dispatches the implementer, runs the review and
   commits. It never edits source. A fix found mid-run goes to a fresh fix agent. An investigation that
   chases a difference goes to an agent. One fresh agent per role per round. Every handoff says this.
-- No client data in the repo. The evidence counts above carry no identifiers.
 - Rollback for every step: one `git revert` of its commit.
 - TESTS FIRST: run the test file once and see it fail before writing code.
 - Threat model: gates guard honest mistakes, not adversarial shell; unusual shapes are ADVISORY.

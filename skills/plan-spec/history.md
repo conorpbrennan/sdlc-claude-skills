@@ -10,7 +10,7 @@ stamp on an entry is not the incident date unless the text says so.
 
 Preamble: 3 Sep 2026: Written 3 Sep 2026 from the first run that did this end to end: Assay Phase 15 (`docs/phase-15-plan.md`, revision 16, 23 steps), driven by one orchestrating agent, each step implemented by a fresh sub-agent, each commit reviewed by a separate reviewer before it landed. Twelve steps had landed when this was first written; the run has since finished all 23 and written its as-built section. Every step reproduced its frozen targets on the first implementation pass — which is not the same claim as landing in one commit, and three did not: 78b took three commits, 83 and 96 two each, in every case because a review asked for more (§18.6). What follows is what made that possible, what nearly broke it, and what the next plan has to carry so the same run costs less.
 
-Preamble: 3 Sep 2026: Everything in the original text was observed in that run. Where a rule comes from a specific incident, the incident is named. Amendments dated after 3 Sep 2026 come from later runs and say so in their own first line, so "that run" always means Assay Phase 15 and never a reader's guess; the first of them, 4 Sep 2026, is from a run building a parser against client material, and touched §§1, 2b, 14 and 18.6.
+Preamble: 3 Sep 2026: Everything in the original text was observed in that run. Where a rule comes from a specific incident, the incident is named. Amendments dated after 3 Sep 2026 come from later runs and say so in their own first line, so "that run" always means Assay Phase 15 and never a reader's guess; the first of them, 4 Sep 2026, is from a run building a parser against client material, and touched §§1, 2b and 18.6.
 
 Preamble: 3 Sep 2026: **How a section grows, and how it stops.** A rule earns its first incident because the incident is the evidence: strip it and the rule is an assertion. But a section carrying two full narratives is already harder to use than the rule it states, and §2b explicitly invites a third — it asks for a second run as worth more than any argument in it. So: when a later run *reproduces* a rule, the earlier incident compresses to a clause and only the new one is written at length, because the sentence worth keeping is that the rule held twice, not the detail of the first time it held. When a later run *contradicts* it, both stay in full until the disagreement is resolved — that is the case the detail is for. A section should not carry three worked examples of equal weight. The division of labour that makes this document usable is that the reference accretes incidents and `SKILL.md` carries the rules stripped of them; it holds only while the reference stays readable, and a rule that has to be rediscovered under its own evidence has failed the same way an unstated one does.
 
@@ -98,7 +98,7 @@ Terms: 3 Sep 2026: **`[A]`**, in the run's step headings — a scheduling tag, n
 
 §9: 3 Sep 2026: What the per-commit reviews caught that the step's own tests had passed:
 
-§9: 3 Sep 2026: a real client trade id in a test comment, used as the "example shape" in the file whose job was the no-client-data guard; - a review-queue census whose total and counts could disagree when one withheld id carried two findings; - a zero-median group silently suppressing a member that moved 400 percent, the exact case the spec's null-ratio clause anticipated; - a spec worked example quoting the policy file where the fixture and the generator quote the run-embedded policy.
+§9: 3 Sep 2026: a review-queue census whose total and counts could disagree when one withheld id carried two findings; - a zero-median group silently suppressing a member that moved 400 percent, the exact case the spec's null-ratio clause anticipated; - a spec worked example quoting the policy file where the fixture and the generator quote the run-embedded policy.
 
 §9: 3 Sep 2026: Each was small, local, and would have been buried under later steps by the time a phase-level review looked. That is the case for per-commit.
 
@@ -115,12 +115,6 @@ Terms: 3 Sep 2026: **`[A]`**, in the run's step headings — a scheduling tag, n
 ## §13
 
 §13: 3 Sep 2026: Every implementer report ended with "where the plan, the spec, the harness and the code disagreed" and "decisions the spec left open". The orchestrator appended those to a tracker after every step. By step 88 there were some forty such lines, each with a path and a reason. The closing documentation step will be assembled from them, not from memory.
-
-## §14
-
-§14: 4 Sep 2026: **Amendment, 4 Sep 2026: the run's own paperwork is inside the boundary.** §19 makes implementer and reviewer reports files in the repository, and §19a makes the tracker a committed file. Both are surfaces §14 predates, and an implementer measuring against real material writes its findings there. One run's inserted step transcribed ten real rows — identifier, page number and module name each time — into a tracked report, and that was the run's only review FAIL. The fixtures were clean: swept against 7.7 GB of client material twice, by two parties, with no collisions. The leak came through a door the guard did not have.
-
-§14: 4 Sep 2026: The test of a redaction is that the argument survives it. A reader with access to the source must be able to rebuild every number without the redacted text; if they cannot, the redaction removed evidence rather than identifiers. That is measurable, and it was measured — the round-two reviewer of the offending report re-derived all forty of its numbers from the source without reading the redacted text, and they matched cell for cell.
 
 ## §16
 

@@ -536,7 +536,7 @@ what was reviewed.
 
 ## 9. Review on every commit, sized to the diff
 
-Per-commit review caught four small local defects the step tests had passed: a real client id in a test comment, a census total that could disagree with its counts, a zero-median group suppressing a member that moved 400 percent, and a spec example quoting the wrong policy file, which a phase-level review would have buried (history.md §9).
+Per-commit review caught three small local defects the step tests had passed: a census total that could disagree with its counts, a zero-median group suppressing a member that moved 400 percent, and a spec example quoting the wrong policy file, which a phase-level review would have buried (history.md §9).
 
 **Rule.** Round one on the everyday reviewer (Sonnet), whatever the change.
 Any rerun after a FAIL on the deep reviewer (Opus). After `maxRounds` FAILs, stop
@@ -628,31 +628,6 @@ from them, not from memory (history.md §13).
 name (§19). The orchestrator writes them down before dispatching the next
 step. The plan's final step is the as-built record, and it is written from
 the tracker.
-
-## 14. Client data never enters the repository, and the guard is committed
-
-Real material lives in a gitignored directory; generators read it and emit
-obfuscated fixtures; the map from real to synthetic ids lives beside the real
-material, never in the repo. The committed half of the guard is a shape test
-(every synthetic id matches a pattern no real id can) so the test never holds
-a real value. One real id still reached a comment, as an example of the real
-shape, and the review caught it.
-
-**Rule.** No committed file names a scratch path as a dependency. The
-no-client-data guard is a test in the repository, over every fixture that
-shares the obfuscation map. Examples of a real identifier's shape are written
-as a pattern, never as an instance.
-
-Amendment, 4 Sep 2026: the run's own reports and tracker are inside this boundary, because one run's only review FAIL was a report that transcribed real identifiers (history.md §14).
-
-**Rule.** A measurement taken against real material is reported as ordinals,
-counts, lengths and shapes — never as identifiers. "Row 3 of 10, 143
-characters, 21 tokens, header-shaped" carries the whole argument and none of
-the source. §19's reports and §19a's tracker are committed files, so they sit
-inside §14's boundary rather than outside it: the guard that covers fixtures
-covers the run's own paperwork.
-
-A redaction is sound when a reader with the source can rebuild every number without the redacted text; the offending report's forty numbers re-derived cell for cell (history.md §14).
 
 ## 15. What to change in the next plan
 
@@ -1166,9 +1141,8 @@ unused.
    protocol (§8) written out as the exact commit command that passes every
    gate this harness runs, the single owners nothing may reimplement, the
    implementer's tier (§9; the line defaults to "Sonnet (§9)", and an Opus
-   implementer needs the owner's OK recorded on that line), the no-client-data
-   rule (§14), and anything true
-   of every step. A step repeating a working constraint is a step that will
+   implementer needs the owner's OK recorded on that line), and anything true of
+   every step. A step repeating a working constraint is a step that will
    drift from it.
    Four facts about the harness belong here too, because a step is
    dispatched into a harness and not into a vacuum. Which file extensions
