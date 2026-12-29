@@ -781,7 +781,8 @@ named no artefact and the brief was whatever the orchestrator typed.
 
 **Running the full suite.** A plan names one full-suite command, verbatim, in
 its working constraints (§20.2). Where the repo has a verify command, it is
-that one, with coverage. The orchestrator writes it to a file and puts that
+that one, with coverage.
+Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background. The orchestrator writes it to a file and puts that
 path and the path of `suite-stamp.js` (`tools/`, two levels above this skill's
 directory) in every implementer prompt. It is run as
 `suite-stamp.js run --cmd-file <file>` and reused with `check`: a green run

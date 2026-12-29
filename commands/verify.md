@@ -63,6 +63,7 @@ None.
    own full command (for a Python repo
    `XD=$(python -c 'import xdist' 2>/dev/null && printf -- '-n auto --dist worksteal' || echo 'WARNING: pytest-xdist missing; serial run' >&2); pytest $XD --cov --cov-branch --cov-report=xml -q`).
    If a plan names a full-suite command, use it character for character.
+   Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background.
    Then run `node <suite-stamp> check --cmd-file <file>`. Exit 0 means that
    command already passed on this exact tree, with the same `coverage.xml`.
    Exit 1 means it has to run. Exit 2: show the stderr text and stop.

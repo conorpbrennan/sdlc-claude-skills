@@ -69,7 +69,7 @@ test('runs that must not be reusable', () => {
     const rows = [
         ['failing command', 'exit 3', 3],
         ['failing command in a pipe', 'false | tail -1', 1],
-        ['earlier line fails', 'false\ntrue', 1],
+        ['earlier command fails', 'false; true', 1],
         ['run that changes the tree', 'echo x > made.py', 0],
     ];
     for (const [name, cmd, rc] of rows) {
@@ -168,5 +168,11 @@ test('the command comes from --cmd-file, quotes intact; anything else exits 2', 
     assert.strictEqual(fs.readFileSync(repo.runs, 'utf-8'), 'a b\n');
     for (const args of [[], ['run'], ['run', '--', CMD], ['bogus', '--cmd-file', 'x']]) {
         assert.strictEqual(tool(repo, args).status, 2, args.join(' '));
+    }
+    // bash -e lets `false && true` on one line pass on to the next, so one line only.
+    for (const mode of ['run', 'check']) {
+        const r = suite(repo, mode, 'false && true\ntrue');
+        assert.strictEqual(r.status, 2, mode);
+        assert.match(r.stderr, /one line/, mode);
     }
 });

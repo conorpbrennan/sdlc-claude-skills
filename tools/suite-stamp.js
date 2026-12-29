@@ -2,7 +2,7 @@
 // Run a test suite once per working tree.
 //
 //   suite-stamp.js run   --cmd-file <file>
-//     Runs the command in the file with bash -e and pipefail. A green run that left the tree unchanged is
+//     Runs the one-line command in the file with bash -e and pipefail. A green run that left the tree unchanged is
 //     stamped in <git dir>/.claude-suite-stamps.json. Exits with the command's
 //     status, and says SLOW when it took longer than five minutes. The command's stamp
 //     is dropped before it starts, so a red or killed run leaves none.
@@ -178,9 +178,13 @@ function check(repo, command) {
 }
 
 // Returns: the command in the file argv names, or null when argv names none.
+//   Throws on more than one line: bash -e does not stop at a failing `a && b`,
+//   so a later line could turn a red suite green.
 function commandFrom(rest) {
     if (rest[0] !== '--cmd-file' || rest.length !== 2) return null;
-    return fs.readFileSync(rest[1], 'utf-8').trim();
+    const command = fs.readFileSync(rest[1], 'utf-8').trim();
+    if (command.includes('\n')) throw new Error('the command must be one line; join suites with &&');
+    return command;
 }
 
 // Returns: the process exit status.
