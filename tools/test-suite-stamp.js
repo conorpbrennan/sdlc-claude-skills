@@ -415,6 +415,18 @@ test('one suite at a time: the host lock', async () => {
         assert.strictEqual(fs.existsSync(repo.runs), false, name);
     }
 
+    // A stale holder beside an old foreign file: only the holder goes.
+    const mixed = makeRepo();
+    plant(mixed.lock, held(dead, dead), true);
+    const notes = path.join(mixed.lock, 'notes.txt');
+    fs.writeFileSync(notes, 'mine');
+    fs.utimesSync(notes, old, old);
+    const refused = suite(mixed, 'run', CMD, { SDLC_SUITE_LOCK_WAIT: '30' });
+    assert.strictEqual(refused.status, 2, refused.stderr);
+    assert.match(refused.stderr, /holds files the lock did not make.*The suite was not run/);
+    assert.deepStrictEqual(fs.readdirSync(mixed.lock), ['notes.txt']);
+    assert.strictEqual(fs.existsSync(mixed.runs), false);
+
     plant(waiting.lock, held(process.pid, null));
     const gaveUp = suite(waiting, 'run', CMD, { SDLC_SUITE_LOCK_WAIT: '1' });
     assert.strictEqual(gaveUp.status, 2);

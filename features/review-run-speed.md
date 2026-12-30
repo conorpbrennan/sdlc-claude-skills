@@ -53,6 +53,15 @@
 
 ## History
 
+- 2026-12-30 `2053dce` — review: keep foreign files in a lock dir and leave no stuck guard
+  - .claude-plugin/plugin.json
+  - README.md
+  - commands/orchestrate.md
+  - src/hooks/lib/suite-lock.js
+  - src/hooks/review-guard.js
+  - src/hooks/test-review-guard.js
+  - tools/test-suite-stamp.js
+
 - 2026-12-30 `9bc4113` — suite-stamp: keep the live split index and read names byte for byte
   - .claude-plugin/plugin.json
   - tools/suite-stamp.js
