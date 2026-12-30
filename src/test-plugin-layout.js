@@ -56,8 +56,8 @@ const EXPECTED_WIRING = {
                 ['command', 'pre-pr-branch-review.js', 15],
             ],
         },
-        { matcher: 'Agent', hooks: [['command', 'agent-tier-gate.js', 5]] },
-        { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [['command', 'orchestrator-mode.js', 5]] },
+        { matcher: 'Agent', hooks: [['command', 'agent-tier-gate.js', 5], ['command', 'review-guard.js', 5]] },
+        { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [['command', 'orchestrator-mode.js', 5], ['command', 'review-guard.js', 5]] },
     ],
     PostToolUse: [
         {
@@ -71,9 +71,16 @@ const EXPECTED_WIRING = {
         { matcher: 'Edit|Write|MultiEdit', hooks: [['command', 'post-edit-complexity.js', 10], ['command', 'post-edit-tdd-note.js', 5]] },
         { matcher: 'Read', hooks: [['command', 'read-trim.js', 10]] },
         { matcher: 'Agent|SendMessage|TaskStop', hooks: [['command', 'agent-ledger.js', 5]] },
+        { matcher: 'Agent|TaskStop', hooks: [['command', 'review-guard.js', 5]] },
+    ],
+    PostToolUseFailure: [
+        { matcher: 'Agent', hooks: [['command', 'review-guard.js', 5]] },
+    ],
+    SubagentStart: [
+        { matcher: null, hooks: [['command', 'review-guard.js', 5]] },
     ],
     SubagentStop: [
-        { matcher: null, hooks: [['command', 'agent-ledger.js', 5]] },
+        { matcher: null, hooks: [['command', 'agent-ledger.js', 5], ['command', 'review-guard.js', 5]] },
     ],
     Stop: [
         { matcher: null, hooks: [['command', 'rule-stop-hook.js', 5]] },
@@ -332,7 +339,7 @@ const AGENTS_DIR = path.join(ROOT, 'agents');
 
 console.log('\nsrc/hooks/ holds only wired hooks:');
 // Helpers that are not hooks: CLIs the commands call, and a shared logger.
-const NOT_HOOKS = ['auto-handoff-cli.js', 'branch-review-cli.js', 'record-verification.js', 'review-config-cli.js', 'steps-cli.js', 'timing-log.js', 'verify-preflight-cli.js'];
+const NOT_HOOKS = ['auto-handoff-cli.js', 'branch-review-cli.js', 'record-verification.js', 'review-config-cli.js', 'review-snapshot-cli.js', 'steps-cli.js', 'timing-log.js', 'verify-preflight-cli.js'];
 const wiredScripts = Object.values(hooksByEvent || {}).flat().flatMap(b => b.hooks.map(h => (PLUGIN_COMMAND.exec(h.command) || [])[1]));
 const hookFiles = listDir(path.join(ROOT, 'src', 'hooks'))
     .filter(e => e.isFile() && e.name.endsWith('.js') && !e.name.startsWith('test-') && !NOT_HOOKS.includes(e.name))
@@ -694,6 +701,60 @@ assert('the deep reviewer reads the path it was handed',
     /absolute path/.test(DEEP_AGENT), true);
 assert('the deep reviewer fails closed when the base criteria cannot be read',
     /cannot be read[\s\S]{0,300}TDD_GATE: FAIL/.test(DEEP_AGENT), true);
+
+console.log('\nA plan run holds its marker and its verify result to the same rules:');
+const flat = rel => fs.readFileSync(path.join(ROOT, rel), 'utf-8').replace(/\s+/g, ' ');
+const REFERENCE = 'skills/plan-spec/reference.md';
+// name, file, what its text must match
+const RUN_RULES = [
+    ['the plan run compares the staged hash before the marker', 'skills/plan-spec/SKILL.md',
+        /On PASS:\*\* first run [^.]*review-snapshot-cli\.js[\s\S]{0,400}REVIEWED_STAGED[\s\S]{0,300}do not write the marker/],
+    ['the plan reviewer prompt gives the snapshot CLI path', REFERENCE, /### 21\.2 The reviewer.*SNAPSHOT CLI: <absolute path of review-snapshot-cli\.js.*### 21\.3/],
+    ['the plan reviewer runs a full suite through suite-stamp', REFERENCE,
+        /### 21\.2 The reviewer.*only as `node <suite-stamp> run --cmd-file <file>`.*### 21\.3/],
+    ...[['implementer prompt', REFERENCE, /### 21\.1 .*NOT_RUN.*### 21\.2/], ['plan reviewer', REFERENCE, /### 21\.2 The reviewer.*NOT_RUN.*### 21\.3/],
+        ['orchestrator', 'skills/plan-spec/SKILL.md', /NOT_RUN/], ['implementer', 'agents/implementer.md', /NOT_RUN/],
+        ['verifier', 'agents/verifier.md', /NOT_RUN/], ['verify command', 'commands/verify.md', /NOT_RUN/]].map(([who, rel, around]) =>
+        [`the ${who} reads a not-run exit as not run`, rel, new RegExp(around.source.replace('NOT_RUN',
+            'Exit 2 (from `run` )?with a `suite-stamp:` line that says the suite was not run'))]),
+    ...[['implementer', 'agents/implementer.md'], ['verifier', 'agents/verifier.md'], ['plan reviewer', REFERENCE]].map(([who, rel]) =>
+        [`the ${who} wait marker starts its own line`, rel, /`; printf '\\nsuite-rc=%s\\n' "\$\?"`/]),
+    ['the implementer reports a suite still running after its waits', 'agents/implementer.md', /still running after 6[^.]*did not finish/],
+    ['the plan reviewer reports a suite still running after its waits', REFERENCE, /### 21\.2 The reviewer.*still running after 6[^.]*did not finish.*### 21\.3/],
+    ['the plan reviewer budget leaves out the lock wait and the suite', REFERENCE,
+        /### 21\.2 The reviewer.*[Ww]aiting for the suite lock and running the full suite count toward neither your minutes nor your probe commands.*### 21\.3/],
+    ['the fix export marks new files and checks the list', REFERENCE,
+        /git add -N[^#]*git diff --binary --name-only[^#]*FILES[^#]*git diff --binary`[^#]*git apply --cached/],
+    ['the verifier reports a suite still running after its waits', 'agents/verifier.md',
+        /still running after 6[^.]*did not finish[^#]*may still be running and holding the host lock[^#]*`VERIFY_GATE: FAIL`/],
+    ['the implementer prompt names the exception to waiting', REFERENCE,
+        /### 21\.1 .*still running after 6[^.]*did not finish[^#]*may still be running and holding the host lock.*### 21\.2/],
+    ['the README names the handoff exemption of the guard', 'README.md', /`run\/reports\/\*\.md` and handoff `\.md` files in `tmp\/`/],
+    ['the reviewer prompt gets the suite paths too', REFERENCE, /in every implementer and reviewer prompt/],
+    ['the plan run applies the staged diff with --binary', 'skills/plan-spec/SKILL.md', /git diff --cached --binary`[^.]*`git apply --index`/],
+    ['the overlap recipe applies the staged diff with --binary', REFERENCE, /git diff --cached --binary`[^.]*`git apply --index`/],
+    ['the verifier budget leaves out the lock wait and the suite', 'agents/verifier.md',
+        /time spent waiting for the suite lock and running the full suite does not count/i],
+    ['the verifier fails a suite that did not run', 'agents/verifier.md', /the suite was not run[^.]*did not run[^.]*`VERIFY_GATE: FAIL`/],
+    ['verify fails a suite that did not run', 'commands/verify.md', /the suite was not run[^.]*did not run[^.]*`VERIFY_GATE: FAIL`/],
+    ['the implementer does not end its turn on a running suite', 'agents/implementer.md',
+        /Do not end your turn while it runs.*grep -q '\^suite-rc=' <output file>/],
+    ['the verifier does not end its turn on a running suite', 'agents/verifier.md',
+        /Do not end your turn while it runs.*grep -q '\^suite-rc=' <output file>/],
+    ['the always-on snippet compares the staged hash before the marker', 'instructions/claude-md-snippet.md',
+        /\*\*PASS\*\*, first run [^.]*review-snapshot-cli\.js` \(path in the block message\)[^.]*`staged` hash with the report's `REVIEWED_STAGED` line\. If they differ, the report has no such line, or the command fails, do not write the marker: show [^.]*both values and rerun the review\./],
+    ['the plan marker rule compares the staged hash first', REFERENCE,
+        /Use the marker command the hook's block message prints[^#]*only after the staged-hash compare of SKILL\.md section 2, step 5/],
+    ['the implementer names the one exception to waiting', 'agents/implementer.md',
+        /did not finish[^#]*one exception to "do not end your turn while it runs"[^.]*may still be running and holding the host lock/i],
+    ['the plan reviewer names the one exception to waiting', REFERENCE,
+        /### 21\.2 The reviewer.*one exception to "do not end your turn while it runs"[^.]*may still be running and holding the host lock.*### 21\.3/i],
+    ['a review failed only on an unrun suite counts as a round', 'skills/plan-spec/SKILL.md',
+        /dispatch the review again\. The failed review still counts toward `maxRounds`/],
+    ['the README names the suite-lock limits as an overlap case', 'README.md',
+        /Runs that do not share the lock can overlap \([^)]*limits in `src\/hooks\/lib\/suite-lock\.js`/],
+];
+for (const [name, rel, needle] of RUN_RULES) assert(name, needle.test(flat(rel)), true);
 
 console.log('\nThe reviewers carry a maxTurns safety net:');
 // Evidence (Sep-Oct runs): code-reviewer max 57 turns, deep max 39. The caps cut runaways only.

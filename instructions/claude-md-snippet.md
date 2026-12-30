@@ -2,18 +2,14 @@
 
 The pre-commit hook decides whether to dispatch a review and, if so, which
 shape. Claude only acts when the hook blocks; fast-path approvals happen
-silently inside the hook. The review exists to produce code that is
-correct, tested, readable and optimized, in that order.
+silently inside the hook.
 
 **Stage and commit in separate Bash commands.** The pre-commit hooks read
 the index before the command runs, so `git add x && git commit`,
 `git commit -a`, `git commit -m msg <path>`, `git checkout b && git commit`,
 `cd elsewhere && git commit`, or a commit inside `bash -c "..."` is blocked
-outright (`PRE_COMMIT_GATE`). Run `git add ...` first, then `git commit ...`
-on its own. `--amend` is gated like any other commit. Never commit through
-a script, Makefile target, or package script: the gates guard ordinary
-command shapes, not deliberate evasion, and cannot see inside those. A
-commit must be `git commit` typed in its own command.
+outright (`PRE_COMMIT_GATE`). `--amend` is gated too. Never commit through a
+script, Makefile target or package script: the gates cannot see inside those.
 
 When the hook does block, the block reason carries one of two shapes:
 
@@ -32,11 +28,13 @@ When the hook does block, the block reason carries one of two shapes:
 The scope review ends with `TDD_GATE: PASS` or `TDD_GATE: FAIL` on the
 last line. Only that trailer, from that review, licenses the marker.
 
-On a scope review's **PASS**, run the `printf` command from the block
-message verbatim, replacing `code-reviewer:round1` with the bare agent name (`code-reviewer`
-or `code-reviewer-deep`, no `sdlc:` prefix) and the round used. It
-recomputes both hashes at write time; do not compose a marker command by
-hand.
+On a scope review's **PASS**, first run `review-snapshot-cli.js` (path in the
+block message) and compare its `staged` hash with the report's
+`REVIEWED_STAGED` line. If they differ, the report has no such line, or the
+command fails, do not write the marker: show both values and rerun the review.
+If equal, run the block message's `printf` command verbatim, replacing
+`code-reviewer:round1` with the bare agent name (no `sdlc:` prefix) and the
+round used. Do not compose a marker command by hand.
 
 On **FAIL**, do NOT write the marker. Surface the failing items and fix
 with user permission. Rerun on `sdlc:code-reviewer-deep`. The hook refuses a
@@ -44,5 +42,4 @@ round-1 marker from `code-reviewer-deep`. After `maxRounds` FAILs stop
 and ask the user to fix-and-rerun or to accept with the gap named in the commit message.
 
 **Stop after the marker is written.** Completing a review does not grant
-permission to commit -- wait for the user. The retry is approved only by
-the marker's hashes matching the index.
+permission to commit -- wait for the user.

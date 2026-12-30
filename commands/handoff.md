@@ -27,11 +27,10 @@ session is cleared right after, so anything not in the file is lost.
 - Start nothing new: no new task, lookup, investigation or agent. Do not start
   the next step of a sequence (a commit, a push, a merge). Leave running agents
   running.
-- Finish what the main session itself already has under way: a call that is
-  running, or an edit half made. Finish it, do not extend it. For a background
-  command of the main session (not a sub-agent), wait up to 5 minutes for it to
-  end. If it is still running, record the command, where its output goes and
-  what to do with the result.
+- Do not wait for anything already running, whether a background command or a
+  sub-agent. Leave it running and record it under In flight: what it is, where
+  its output goes and what to do with the result. The one thing to finish is an
+  edit half made, so no file is left broken.
 - A message from the owner, or a notification, that arrives now is not worked
   on, however small it looks. Record it in the file, the owner's words
   verbatim, under Next action or Decisions. Tell the owner in one line that the
@@ -122,7 +121,8 @@ brief's path, or the exact command to run>
 - Review markers or blocks pending: <or none>
 
 ## In flight
-<dispatched agents not yet reported, what each was asked, where its report will land; or none>
+<dispatched agents not yet reported, what each was asked, where its report will land; background commands still
+running and where their output goes; or none>
 
 ## Decisions since the last handoff
 <one line each, with why; or none>

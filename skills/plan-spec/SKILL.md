@@ -189,11 +189,16 @@ Per step:
    source of the marker recipe. Nothing staged after the marker is written
    can be in the commit.
 4. **Dispatch the reviewer** with §21.2's prompt, into a throwaway worktree:
-   `git worktree add <dir> HEAD`, then pipe `git diff --cached` into
+   `git worktree add <dir> HEAD`, then pipe `git diff --cached --binary` into
    `git apply --index` there. `--index` is not optional. Tell it which paths
    in the diff are not the step's work.
-5. **On PASS:** run the printf recipe from the block message verbatim, log
-   the round with `step=<id>`, retry the commit.
+5. **On PASS:** first run
+   `node "<path from the block message>/review-snapshot-cli.js"` in the main
+   tree and compare its `staged` hash with the report's `REVIEWED_STAGED`
+   line. If they differ, the report has no such line, or the command fails,
+   do not write the marker: show both values and rerun the review. When they
+   are equal, run the printf recipe from the block message verbatim, log the
+   round with `step=<id>`, retry the commit.
 6. **On FAIL:** §18.3. Check what the finding *rests on* before choosing the
    remedy — a claim about what the repository already contains is what
    decides between a fix and a remediation, and it is as unchecked as a
@@ -218,7 +223,14 @@ Per step:
 9. **Do not rerun a green suite.** Before running the plan's full-suite
    command yourself, run `node <suite-stamp> check --cmd-file <file>`
    (§16, "Running the full suite"). Exit 0 is the result: quote its line and
-   do not run the suite.
+   do not run the suite. Exit 2 from `run` with a `suite-stamp:` line that says
+   the suite was not run means it did not run: not a red gate, so dispatch no
+   fix for it. Run it again when the lock is free, or once the error the line
+   names is fixed. A report that says a suite did not finish is not a pass either.
+   A review whose only FAIL reason is a suite that did not run or finish gets
+   no fix round: dispatch the review again. The failed review still counts
+   toward `maxRounds`: it ended `TDD_GATE: FAIL`, so the next dispatch is the
+   next round. At the cap, do not dispatch; ask the owner.
 
 Running a plan puts the main session in **orchestrator mode** (the
 `orchestrator-mode` hook; §7). It denies main-session edits outside handoffs,

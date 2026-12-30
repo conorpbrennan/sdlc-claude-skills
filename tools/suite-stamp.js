@@ -7,8 +7,16 @@
 //     (created, or gave a new mtime) is copied into the git dir. Exits with the command's status, and says SLOW
 //     when it took longer than five minutes. The command's stamp is dropped before
 //     it starts and again when it ends red, so a red or killed run leaves none.
-//     Not covered: a green run of the same command that ends after a red one still
-//     stamps, as does one that ended while a run that was later killed was going.
+//     Only one run per host runs its suite at a time (src/hooks/lib/suite-lock.js);
+//     the others wait, and exit 2 without running after SDLC_SUITE_LOCK_WAIT
+//     seconds (default 1800). Every exit 2 from an error met before the suite
+//     started says "The suite was not run."
+//     Not covered: runs that do not share the lock (another SDLC_SUITE_LOCK_DIR, a
+//     run started inside a suite, or the limits in suite-lock.js) can overlap. Then
+//     a green run that ends after a red one still stamps, as does one that ended
+//     while a run that was later killed was going.
+//     SIGINT, SIGTERM and SIGHUP go to the suite's
+//     process group, and an interrupted run is not stamped. check never waits.
 //   suite-stamp.js check --cmd-file <file>
 //     Exits 0 when that command is stamped green on the current tree and coverage.xml
 //     is as it was at the end of that run. When the run wrote coverage.xml and it
@@ -18,15 +26,17 @@
 // The tree is every tracked and untracked, non-ignored file. Feature records, the
 // plan run's tracker and reports (run/tracker.md, run/reports/*.md) and coverage
 // output are left out. Ignored files, the environment and databases are not
-// covered, so a stamp expires after an hour. With uncommitted work in a submodule
+// covered, so a stamp expires after an hour. Assume-unchanged and skip-worktree
+// files that are there are hashed as they are on disk. With uncommitted work in a submodule
 // nothing is stamped or reused: the tree id cannot see it.
 'use strict';
 
-const { execFileSync, spawnSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const suiteLock = require('../src/hooks/lib/suite-lock.js');
 
 const STAMP_FILE = '.claude-suite-stamps.json';
 const TTL_MINUTES = 60;
@@ -40,15 +50,26 @@ const LEFT_OUT = [
     ':(glob)**/coverage.xml', ':(glob)**/.coverage', ':(glob)**/.coverage.*',
 ];
 const USAGE = 'usage: suite-stamp.js run|check --cmd-file <file>';
+// Room for one line per tracked file.
+const GIT_OUTPUT_LIMIT = 256 * 1024 * 1024;
+// For every git call on the scratch index. `add` leaves paths outside a sparse
+// checkout alone, even when they are there. A split scratch index would write
+// shared index files into the git dir, and could expire the live index's one.
+const SCRATCH_CONFIG = ['-c', 'core.sparseCheckout=false', '-c', 'core.splitIndex=false'];
+const NOT_RUN = 'The suite was not run.';
 const DIRTY_SUBMODULE = 'a submodule has uncommitted work';
+const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 // Args:
 //   args: git arguments.
 //   env: extra environment variables.
+//   input: git's stdin, or none.
+//   encoding: of stdin and stdout.
 // Returns: git's stdout, trimmed. Throws when git fails.
-function git(args, env) {
+function git(args, env, input, encoding = 'utf-8') {
     return execFileSync('git', args, {
-        encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env },
+        input, encoding, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env },
+        maxBuffer: GIT_OUTPUT_LIMIT,
     }).trim();
 }
 
@@ -69,6 +90,37 @@ function copyIndex(from, to) {
     fs.utimesSync(to, atime, mtime);
 }
 
+// Returns: true when something is at the path, a dangling link included.
+function present(file) {
+    try {
+        fs.lstatSync(file);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+// Clears the index flags that make `add` pass over an edited file:
+// assume-unchanged, and skip-worktree where the file is there. A skip-worktree
+// file that is absent, as in a sparse checkout, keeps its flag and its entry.
+// Args:
+//   top: the working tree.
+//   env: names the scratch index. Never call this on the live one.
+function clearIndexFlags(top, env) {
+    const at = ['-C', top, ...SCRATCH_CONFIG];
+    // "<tag> <path>": a lower-case tag is assume-unchanged, S or s skip-worktree.
+    // latin1 keeps each byte of a path, which need not be UTF-8.
+    const entries = git([...at, 'ls-files', '-v', '-z'], env, undefined, 'latin1').split('\0').filter(Boolean)
+        .map((entry) => ({ tag: entry[0], file: entry.slice(2) }));
+    const clear = (flag, wanted) => {
+        const files = entries.filter(wanted).map(({ file }) => `${file}\0`).join('');
+        if (files) git([...at, 'update-index', flag, '-z', '--stdin'], env, Buffer.from(files, 'latin1'));
+    };
+    clear('--no-assume-unchanged', ({ tag }) => tag !== tag.toUpperCase());
+    clear('--no-skip-worktree', ({ tag, file }) => tag.toUpperCase() === 'S'
+        && present(Buffer.concat([Buffer.from(`${top}/`), Buffer.from(file, 'latin1')])));
+}
+
 // Hashes the working tree through a scratch index, so the real one is not touched.
 // Args:
 //   repo: the locate() result.
@@ -79,9 +131,10 @@ function treeId(repo) {
     try {
         const index = path.join(repo.gitDir, 'index');
         if (fs.existsSync(index)) copyIndex(index, env.GIT_INDEX_FILE);
-        git(['-C', repo.top, 'add', '-A'], env);
-        git(['-C', repo.top, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...LEFT_OUT], env);
-        return git(['-C', repo.top, 'write-tree'], env);
+        clearIndexFlags(repo.top, env);
+        git(['-C', repo.top, ...SCRATCH_CONFIG, 'add', '-A'], env);
+        git(['-C', repo.top, ...SCRATCH_CONFIG, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...LEFT_OUT], env);
+        return git(['-C', repo.top, ...SCRATCH_CONFIG, 'write-tree'], env);
     } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
     }
@@ -188,17 +241,79 @@ function slowLimit() {
     return process.env.SUITE_SLOW_SECONDS && Number.isFinite(n) ? n : DEFAULT_SLOW_SECONDS;
 }
 
+// Notes the suite's process group in the lock. A suite the lock cannot name must
+// not go on, as a waiter could take the lock for stale: its group is killed.
+// SIGKILL, so that nothing in the group can ignore it and the wait for the exit ends.
+// Args:
+//   lock: the suite-lock acquire() result.
+//   pid: the suite's process group leader.
+// Returns: true when recorded.
+function recordSuite(lock, pid) {
+    try {
+        lock.record(pid);
+        return true;
+    } catch (e) {
+        try {
+            process.kill(process.platform === 'win32' ? pid : -pid, 'SIGKILL');
+        } catch (_) {
+            // The group has already ended.
+        }
+        process.stderr.write(`suite-stamp: could not record the suite in the lock (${e.message}). `
+            + 'The suite was killed; nothing is stamped.\n');
+        return false;
+    }
+}
+
+// Runs the command in its own process group, so that the lock can name it.
+// Args:
+//   command: the shell command.
+//   lock: the suite-lock acquire() result.
+// Returns: once the suite has ended, the exit status; 128 plus the signal number
+//   when a signal to this process was passed on and the command still exited 0;
+//   1 when the lock could not record the suite, however it exited.
+function runSuite(command, lock) {
+    return new Promise((resolve) => {
+        const windows = process.platform === 'win32';
+        const child = spawn('bash', ['-e', '-o', 'pipefail', '-c', command], {
+            stdio: 'inherit', detached: !windows, env: { ...process.env, ...lock.env },
+        });
+        let interrupted = 0;
+        let recorded = true;
+        const forward = (signal) => {
+            interrupted = 128 + os.constants.signals[signal];
+            try {
+                process.kill(windows ? child.pid : -child.pid, signal);
+            } catch (_) {
+                // The group has already ended.
+            }
+        };
+        const done = (status) => {
+            for (const signal of FORWARDED) process.removeListener(signal, forward);
+            resolve(recorded ? status || interrupted : 1);
+        };
+        for (const signal of FORWARDED) process.on(signal, forward);
+        child.on('error', () => done(1));
+        child.on('exit', (code) => done(code ?? 1));
+        if (child.pid) recorded = recordSuite(lock, child.pid);
+    });
+}
+
+// Runs the command and stamps the result. The caller holds the lock, so the tree
+// id is taken after any wait.
 // Args:
 //   repo: the locate() result.
 //   command: the shell command.
+//   lock: the suite-lock acquire() result.
+//   progress: started is set once the suite is about to run.
 // Returns: the command's exit status.
-function run(repo, command) {
+async function runStamped(repo, command, lock, progress) {
     const before = treeId(repo);
     const coverageBefore = coverageMtime();
     const start = Date.now();
     const key = stampKey(repo, command);
     saveStamp(repo, key, null);
-    const status = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', command], { stdio: 'inherit' }).status ?? 1;
+    progress.started = true;
+    const status = await runSuite(command, lock);
     const seconds = Math.round((Date.now() - start) / 1000);
     if (seconds >= slowLimit()) {
         process.stderr.write(`SLOW: the suite took ${seconds}s (limit ${slowLimit()}s). Report it; do not skip or delete tests.\n`);
@@ -212,6 +327,20 @@ function run(repo, command) {
     if (reason) process.stderr.write(`suite-stamp: not stamped, ${reason}\n`);
     saveStamp(repo, key, reason ? null : { tree: before, coverage: keepCoverage(repo, key, coverageBefore), at: Date.now(), seconds });
     return status;
+}
+
+// Args:
+//   repo: the locate() result.
+//   command: the shell command.
+//   progress: as for runStamped().
+// Returns: the command's exit status.
+async function run(repo, command, progress) {
+    const lock = await suiteLock.acquire();
+    try {
+        return await runStamped(repo, command, lock, progress);
+    } finally {
+        lock.release();
+    }
 }
 
 // Returns: why the stamp cannot be reused, or null when it can. coverage.xml is
@@ -253,20 +382,23 @@ function commandFrom(rest) {
 }
 
 // Returns: the process exit status.
-function main(argv) {
+async function main(argv) {
     const [mode, ...rest] = argv;
     const action = { run, check }[mode];
+    const progress = { started: false };
+    // Says why on stderr, and that the suite was not run when it was not.
+    const fail = (why) => {
+        const unsaid = mode !== 'check' && !progress.started && !why.includes(NOT_RUN);
+        process.stderr.write(`suite-stamp: ${why}${unsaid ? `. ${NOT_RUN}` : ''}\n`);
+        return 2;
+    };
     try {
         const command = action ? commandFrom(rest) : null;
-        if (!command) {
-            process.stderr.write(USAGE + '\n');
-            return 2;
-        }
-        return action(locate(), command);
+        if (!command) return fail(USAGE);
+        return await action(locate(), command, progress);
     } catch (e) {
-        process.stderr.write(`suite-stamp: ${String(e.message).split('\n')[0]}\n`);
-        return 2;
+        return fail(String(e.message).split('\n')[0]);
     }
 }
 
-process.exitCode = main(process.argv.slice(2));
+main(process.argv.slice(2)).then((status) => { process.exitCode = status; });

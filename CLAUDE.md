@@ -56,7 +56,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | `verifier` agent (read-only, outside-in) | `agents/verifier.md` |
 | `/commit-prep`, `/review-timing`, `/feature`, `/feature-new`, `/sdlc:main-model`, `/sdlc:max-rounds` | `commands/` |
 | `/verify` and its recorder | `commands/verify.md`, `src/hooks/record-verification.js` |
-| Green-suite reuse (`/sdlc:verify`, plan runs; `affectedTestGates` repo key) | `tools/suite-stamp.js`, `commands/verify.md`, `skills/plan-spec/reference.md` §16 |
+| Green-suite reuse (`/sdlc:verify`, plan runs; `affectedTestGates` repo key) | `tools/suite-stamp.js`, `src/hooks/lib/suite-lock.js` (one full suite per machine), `commands/verify.md`, `skills/plan-spec/reference.md` §16 |
 | `/sdlc:verify` preflight (missing paths, needs-live deferral, `verify.ignorePaths`) | `src/hooks/verify-preflight-cli.js`, `src/hooks/lib/verify-preflight.js`, `src/hooks/lib/feature-record.js` |
 | `gh pr create` gate (advisory by default) | `src/hooks/pre-pr-verify.js` |
 | `branch-review-run` skill and `/sdlc:branch-review` command | `skills/branch-review-run/`, `commands/branch-review.md` |
@@ -66,10 +66,12 @@ edit made there is lost on the next update, and it never reaches the repo.
 | Plugin manifests and hook wiring | `.claude-plugin/`, `hooks/hooks.json` |
 | Legacy-install removal (`uninstall.sh`) | `src/unmerge-*.js`, `src/lib/`, `legacy/` |
 | Timing analyser | `tools/analyze-review-timing.py` |
+| Reviewer snapshot check (`staged=` / `reviewed=` hashes, run first and last by the reviewer and again before the marker) | `src/hooks/review-snapshot-cli.js`, `agents/code-reviewer.md` |
 | Review config resolver and CLI (`sdlc-review.json`) | `src/hooks/lib/review-config.js`, `src/hooks/review-config-cli.js`, `.claude/sdlc-review.json.example` |
 | `deferTestsOnlyReview` key (a tests-only commit waits for the review of the next commit; user file only, on by default) | `src/hooks/pre-commit-review.js`, `src/hooks/lib/review-config.js` |
 | `agent-tier-gate` hook (Opus dispatch needs a TIER reason; appends the context-budget block) | `src/hooks/agent-tier-gate.js`, `src/hooks/lib/context-budget.js` |
 | Fable access check (denies a Fable dispatch when Fable is off or unreachable; `fableAccess` key) | `src/hooks/lib/fable-access.js`, `src/hooks/lib/review-config.js` |
+| `review-guard` hook (no edits in the tree under review; step `review-guard`) | `src/hooks/review-guard.js` |
 | `read-trim` hook (trims whole-file Reads over 12K chars inside sub-agents) | `src/hooks/read-trim.js`, `src/hooks/lib/read-trim.js` |
 | `post-edit-tdd-note` hook (says at edit time that an implementation edit has no test change; step `tdd-edit-note`) | `src/hooks/post-edit-tdd-note.js` |
 | Orchestrator mode hook and `/sdlc:orchestrate` | `src/hooks/orchestrator-mode.js`, `commands/orchestrate.md` |

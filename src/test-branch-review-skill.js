@@ -45,6 +45,7 @@ console.log('reviewer-prompt.md: headings and trailer:');
     ok('names both trailers', prompt.includes(PASS_TRAILER) && prompt.includes(FAIL_TRAILER));
     ok('holds the threat-model words', ['ADVISORY', 'honest mistakes', 'not adversarial'].every(p => prompt.includes(p)));
     ok('has no TDD_GATE trailer line', !TDD_TRAILER_LINE.test(prompt));
+    ok('switches off the staged snapshot check and its line', /Do not\s+write\s+a\s+`REVIEWED_STAGED`\s+line/.test(prompt));
     ok('overrides the containing-function rule', prompt.includes('containing function only') && prompt.includes('git show HEAD:'));
     const TITLES = ['Handoffs between files', 'Where two writers meet', 'Timing', 'Repeated requests in flight', 'Flags and modes', 'Tests', 'Anything else spanning files'];
     ok('exact Q titles', JSON.stringify(headings.map(h => h.replace(/^## Q\d /, ''))) === JSON.stringify(TITLES), headings.join('|'));

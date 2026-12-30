@@ -76,8 +76,12 @@ None.
    addition is a precondition line, after the criteria and outside the
    numbering. When step 4 exited 0, quote its `REUSE:` line and say the full
    suite is already green on this tree and is not to be run again. Otherwise
-   say: run `node <suite-stamp> run --cmd-file <file>` first, and report a
-   failing suite as `VERIFY_GATE: FAIL`. If it prints `SLOW:`, say so in
+   say: run `node <suite-stamp> run --cmd-file <file>` first, as a background
+   command (it waits while another run on the host holds the lock, and wait plus
+   run can pass the 10 minute foreground limit), run the full suite no other
+   way, wait for it to finish before ending the turn, and report a failing
+   suite as `VERIFY_GATE: FAIL`. Exit 2 with a `suite-stamp:` line that says the
+   suite was not run means it did not run: report that reason in SUMMARY and end with `VERIFY_GATE: FAIL`. If it prints `SLOW:`, say so in
    SUMMARY; it does not fail the run. The per-commit hygiene gate runs only the
    tests that match the staged modules (hygiene pytest cost 436 min/week on
    19 Oct 2026, 22 min per commit in one large worktree), so this is where
@@ -89,7 +93,8 @@ None.
 6. Write the sub-agent's report verbatim, with the Write tool, to a file in
    the session scratchpad. Do not edit it.
 7. Run `node <recorder> --report <file>` and show its output.
-8. On FAIL (exit 1), list the FAIL and UNVERIFIED rows and stop.
+8. On FAIL (exit 1), list the FAIL and UNVERIFIED rows and stop. If there
+   are none, show the report's SUMMARY.
    On a refusal (exit 2), show the reason and stop.
 9. On PASS, say the feature record changed. To ship the evidence with the
    PR, the user stages the record and commits it as two separate

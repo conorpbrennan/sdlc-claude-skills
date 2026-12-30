@@ -241,6 +241,9 @@ function assertContains(name, haystack, needle) {
 function assertTrue(name, cond) { assert(name, !!cond, true); }
 function assertFalse(name, cond) { assert(name, !!cond, false); }
 
+// The message asks for the snapshot compare before it hands over the recipe.
+const STAGED_COMPARE_FIRST = /review-snapshot-cli\.js"`?[^\n]*REVIEWED_STAGED[^\n]*write no marker[^\n]*run exactly: printf/;
+
 console.log('pre-commit-review hook tests');
 console.log('============================');
 
@@ -1140,6 +1143,7 @@ try {
     assertContains('in-flight block says a review was requested', r.reason || '', 'review was requested');
     assertContains('in-flight block names the lock to remove', r.systemMessage || '', 'rm ');
     assertContains('in-flight block carries the marker recipe', r.systemMessage || '', "printf 'PASS");
+    assertTrue('in-flight block compares the staged hash before the recipe', STAGED_COMPARE_FIRST.test(r.systemMessage || ''));
     assertTrue('a lock with no note adds nothing before the message',
         (r.systemMessage || '').startsWith('PRE_COMMIT_REVIEW: A review was requested'));
     assert('lock is kept while the review is in flight', fs.existsSync(LOCK), true);
@@ -1167,6 +1171,7 @@ try {
     assertContains('deep round-1 block with a lock names the round-1 reviewer', r.reason || '',
         'Round 1 runs on sdlc:code-reviewer');
     assertContains('deep round-1 block carries the marker recipe', r.systemMessage || '', "printf 'PASS");
+    assertTrue('deep round-1 block compares the staged hash before the recipe', STAGED_COMPARE_FIRST.test(r.systemMessage || ''));
     assert('deep round-1 block keeps the lock', fs.existsSync(LOCK), true);
     cleanAll();
     writeMarker(`PASS\n${g2Hash}\nnone\ncode-reviewer-deep:round2:PASS`);
@@ -1195,6 +1200,7 @@ try {
     assert('default block writes a lock bound to the diff', (mod.readLock(LOCK) || {}).diffHash, stagedDiffHash());
     assertContains('recipe recomputes the diff hash with the shared pipeline', r.systemMessage || '', '$(' + gitReadLib.HASH_PIPELINE + ')');
     assertContains('recipe uses printf', r.systemMessage || '', "printf 'PASS");
+    assertTrue('the block compares the staged hash before the recipe', STAGED_COMPARE_FIRST.test(r.systemMessage || ''));
     assertContains('recipe writes the absolute marker path', r.systemMessage || '', MARKER);
     assertContains('message states the rounds policy', r.systemMessage || '', 'After 3 FAILs stop');
     assertContains('policy puts round 1 on code-reviewer always', r.systemMessage || '',

@@ -443,7 +443,7 @@ the first two safe.
    then 93 (corpus artefacts against the scorer), then the second cross-run
    pin's fixtures against the first.
 2. **Reviewers always run in a throwaway worktree** at HEAD with the staged
-   diff applied (`git worktree add <dir> HEAD`, then pipe `git diff --cached`
+   diff applied (`git worktree add <dir> HEAD`, then pipe `git diff --cached --binary`
    from the main tree into `git apply --index` in the worktree), and run their
    tests there. `--index` is not optional: without it the worktree's index
    still equals HEAD, and a reviewer that reads the diff the way the agent
@@ -465,8 +465,13 @@ the first two safe.
 **When an overlapped review fails.** The reviewer does not make the fix; it
 cannot (§10). A fresh implementer sub-agent is dispatched into the reviewer's
 worktree with the step, the original report and the findings (§21.3), fixes
-it there and re-runs the step's whole GATE in that worktree. The fix is then
-exported with `git diff` there and applied to the main tree twice:
+it there and re-runs the step's whole GATE in that worktree. A plain diff leaves
+out new files, and they are lost with the worktree. So first, in that worktree,
+list them (`git status --porcelain --untracked-files=all`), mark the fix's own
+with `git add -N -- <paths>`, and check `git diff --binary --name-only` against
+the fix report's FILES field. A file the report names and the list lacks (an
+ignored one, say) stops the export. The fix is then
+exported with `git diff --binary` there and applied to the main tree twice:
 `git apply --cached <patch>` for the index and `git apply <patch>` for the
 working tree. It conflicts only if the next implementer edited the same
 lines, in which case that pair falls back to sequential.
@@ -529,7 +534,8 @@ while someone works that out is cheap; one per step is not.
 
 **Rule.** Use the marker command the hook's block message prints, verbatim,
 with the fourth line naming the reviewer agent and round. Never compose the
-hash by hand. Record every review round through the timing-log CLI, with the
+hash by hand. Run it on a review PASS only after the staged-hash compare of
+SKILL.md section 2, step 5. Record every review round through the timing-log CLI, with the
 step id as a key on the record (`step=<id>`), so a round can be joined to the
 step and the commit afterwards: agent, round and verdict alone do not say
 what was reviewed.
@@ -757,9 +763,12 @@ named no artefact and the brief was whatever the orchestrator typed.
 **Running the full suite.** A plan names one full-suite command, verbatim, in
 its working constraints (§20.2). Where the repo has a verify command, it is
 that one, with coverage.
-Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background. The orchestrator writes it to a file and puts that
+Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background.
+A full suite runs only through `suite-stamp.js run`, which lets one run per host
+go at a time; the rest print `WAITING` and wait. Run it as a background command:
+wait plus run can pass the 10 minute foreground limit. The orchestrator writes it to a file and puts that
 path and the path of `suite-stamp.js` (`tools/`, two levels above this skill's
-directory) in every implementer prompt. It is run as
+directory) in every implementer and reviewer prompt. It is run as
 `suite-stamp.js run --cmd-file <file>` and reused with `check`: a green run
 counts until the tree or the command changes, or an hour passes. `check` puts
 back a `coverage.xml` the run wrote if it was changed or deleted since; one the
@@ -1306,13 +1315,27 @@ Rules for you specifically:
 - Write files with the file tool, not a heredoc, and keep `$(` out of any
   command that also names a commit: this harness's gates read your Bash
   commands and refuse those shapes (§20.2).
+- Write program names literally in shell commands. No `$VAR` or `$(...)` as
+  the command word. The commit gate blocks it when the command also mentions
+  git.
+- Every loop ends on bad data. It has a bound, or it raises on the value that
+  would stop it advancing. Test one bad input.
+- A message states only what the code checked. Give the values seen. Mark a
+  cause as "likely" unless it was checked.
 - Your working directory resets between commands. Every command outside the
   repository root carries its own `cd`.
 - Run the named TESTS FIRST test once, red, before the implementation
   exists, and quote the failure text (§11). Nothing beyond that run.
 - Run the whole GATE yourself and quote each condition's command and result.
 - Full suite: `node <suite-stamp> run --cmd-file <file>`, only if your GATE
-  names it (§16, "Running the full suite").
+  names it (§16, "Running the full suite"). Run it as a background command;
+  it may wait for another run. Wait for it to finish before you end your turn.
+  If the suite is still running after 6 wait calls of about 9 minutes, it did
+  not finish: not a pass and not a red gate. Report it as did not finish. This
+  is the one exception to waiting: end your turn, and say in the report that the
+  suite may still be running and holding the host lock.
+  Exit 2 with a `suite-stamp:` line that says the suite was not run means it did
+  not run, not a red gate.
 - Tests follow `agents/code-reviewer.md` 2.2-2.7; at most eight functions;
   a case is a row.
 - Test-writing rules (Sonar S5778, S9073, S9002, S8993, S8999):
@@ -1364,6 +1387,23 @@ applied to both its tree and its index, so the diff under review is
 `git diff --cached` there. Run every test in that worktree, never in the
 main tree (§7a.2). Your working directory resets between commands, so every
 command carries its own `cd <path> &&`.
+A full suite, if the GATE below is one, runs only as
+`node <suite-stamp> run --cmd-file <file>`, as a background command with
+`; printf '\nsuite-rc=%s\n' "$?"` appended. Do not end your turn while it runs: wait in
+foreground calls of
+`for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
+(timeout 600000, at most 6 calls). If the suite is still running after 6
+calls, it did not finish: not a pass and not a red gate. Report it as did not
+finish. This is the one exception to "do not end your turn while it runs": end
+it, and say in the report that the suite may still be running and holding the
+host lock. Exit 2 with a `suite-stamp:` line that says the suite was not run means
+it did not run: report that the same way. In either case end with `TDD_GATE: FAIL`
+and name that as the reason.
+Waiting for the suite lock and running the full suite count toward neither your
+minutes nor your probe commands.
+
+SNAPSHOT CLI: <absolute path of review-snapshot-cli.js, in the folder the
+block message names>. Run it for your snapshot check.
 
 PATHS IN THIS DIFF THAT ARE NOT THE STEP'S WORK:
 <the always-permitted paths from §20.2 that appear in this diff — the

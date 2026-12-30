@@ -201,7 +201,7 @@ undo those keys.
 | `hooks/auto-handoff.ts` | a hooks module named in `hooks/hooks.json` | hands off, clears and resumes past the context threshold (see [Auto-handoff](#auto-handoff)) |
 | `src/hooks/pre-pr-verify.js` | PreToolUse on `Bash` | the `gh pr create` gate, per repo |
 | `src/hooks/verify-preflight-cli.js` | run by `/sdlc:verify` first | `check` flags criteria that name a missing path or need a deploy or upload, and a dirty tree. `defer` moves criteria to `## Deferred` |
-| `tools/suite-stamp.js` | run by `/sdlc:verify` and plan runs | `run --cmd-file <file>` runs the one-line test command with `bash -e` and `pipefail` and stamps a green result against the working tree. A red or killed run leaves no stamp, but a green run of the same command that ends after a red one, or that ended while a later-killed run was going, still stamps. `check` reuses it while the tree and the command are unchanged, for one hour. A `coverage.xml` the green run wrote (created, or gave a new mtime) is copied into the git dir; `check` puts it back into the working tree if it was since changed or deleted. A `coverage.xml` the run did not write is never restored: `check` says `RUN` if it changed or was deleted. Ignored files, the environment, databases, `features/*.md`, `run/tracker.md`, `run/reports/*.md` and a `coverage.xml` outside the current directory are not covered. A dirty submodule is never reused. Join suites with `&&` only, with nothing after the list and no suite in the background. Prints `SLOW:` over 5 minutes (`SUITE_SLOW_SECONDS`) |
+| `tools/suite-stamp.js` | run by `/sdlc:verify` and plan runs | `run --cmd-file <file>` runs the one-line test command with `bash -e` and `pipefail` and stamps a green result against the working tree. A red or killed run leaves no stamp. `check` reuses it while the tree and the command are unchanged, for one hour. A `coverage.xml` the green run wrote (created, or gave a new mtime) is copied into the git dir; `check` puts it back into the working tree if it was since changed or deleted. A `coverage.xml` the run did not write is never restored: `check` says `RUN` if it changed or was deleted. Ignored files, the environment, databases, `features/*.md`, `run/tracker.md`, `run/reports/*.md` and a `coverage.xml` outside the current directory are not covered. A dirty submodule is never reused. Join suites with `&&` only, with nothing after the list and no suite in the background. Prints `SLOW:` over 5 minutes (`SUITE_SLOW_SECONDS`). Only one `run` per machine runs its suite at a time: the others wait, and exit 2 without running after `SDLC_SUITE_LOCK_WAIT` seconds (default 1800). `SDLC_SUITE_LOCK_DIR` moves the lock: it should name a directory the lock owns, which it creates and removes. A directory holding only other files is left as it is, and `run` exits 2 without running. Runs that do not share the lock can overlap (another `SDLC_SUITE_LOCK_DIR`, a `run` started inside a suite, or the limits in `src/hooks/lib/suite-lock.js`, such as a runner killed between starting its suite and recording its pid); then a green run that ends after a red one, or that ended while a later-killed run was going, still stamps. The lock is `/tmp/sdlc-suite.lock`, on Windows `%ProgramData%\sdlc-suite.lock`; `SDLC_SUITE_LOCK_DIR` overrides it. A raw test command and the hygiene checks do not take it |
 | `src/hooks/record-verification.js` | run by `/sdlc:verify` | turns a verifier report into the `## Verification` section and the marker |
 | `instructions/*-snippet.md` | injected each session by `session-start-instructions.js` | the instructions Claude follows on a block, including the TDD mandate. The same hook warns when a legacy install is still wired. It turns on auto-update for this plugin's marketplace (see Auto-update below). It sets `"promptCacheTtl": "1h"` in the user settings file when a per-token backend would use the 5-minute prompt cache (opt out with `~/.claude/sdlc-cache-ttl.disabled`). It copies `mainModel` from `~/.claude/sdlc-review.json` into settings `model`. Both settings apply from the next session |
 | `src/statusline.js`, `src/lib/day-cost.js`, `src/lib/pending-model.js`, `src/statusline-install.js` | the installer copies all but itself to the plugin data directory | the opt-in status line and its installer (see [Status line](#status-line)) |
@@ -265,6 +265,13 @@ Runs the review that a `PRE_COMMIT_REVIEW` hook block asks for. One
 trailer. The skill then writes the marker, using the `printf` command from the
 block message. Round 1 is always `code-reviewer` (Sonnet). `--deep` selects
 `code-reviewer-deep` (Opus) for the rerun after a FAIL.
+
+The reviewer runs `src/hooks/review-snapshot-cli.js` first and last. It prints
+a hash of the staged diff and a hash of the staged files' content in the
+working tree. The review fails only if one of them moves or the command fails.
+Other changes to the tree are named in the report and do not fail it. The skill
+writes the marker only if the staged diff still matches the report's
+`REVIEWED_STAGED` line.
 
 On a gap-patching block, the skill patches uncovered lines instead and writes no
 marker. The new tests are staged and the commit is retried. Its report ends in
@@ -430,7 +437,7 @@ after a `TDD_GATE: FAIL`, before the rerun.
 | `/sdlc:feature-new <slug> "<requirement>" ["<criterion>" ...]` | Seeds or updates `features/<slug>.md`, including its 2–5 `## Acceptance` criteria. |
 | `/sdlc:orchestrate on\|off\|status` | Switches orchestrator mode. In this mode the main session dispatches sub-agents and does not edit source. See [Model steering](#model-steering). |
 | `/sdlc:steps [on\|off <area\|step> [repo]]` | Lists every workflow step with its state and where that state comes from. Can also switch one area or step on or off. See [Turning steps off](#turning-steps-off). |
-| `/sdlc:handoff [slug]` | Writes a fixed-form handoff file in `tmp/`. Prints the line that resumes it in a fresh session. `/sdlc:handoff auto <session id>` writes it without asking anything; [Auto-handoff](#auto-handoff) runs it. In auto mode the session starts no new work: it finishes only what it already has running, and records later messages in the file. |
+| `/sdlc:handoff [slug]` | Writes a fixed-form handoff file in `tmp/`. Prints the line that resumes it in a fresh session. `/sdlc:handoff auto <session id>` writes it without asking anything; [Auto-handoff](#auto-handoff) runs it. In auto mode the session starts no new work and waits for nothing already running: it records running work and later messages in the file. |
 | `/sdlc:context_automation [true\|false]` | Shows or sets `contextAutomation`: whether [Auto-handoff](#auto-handoff) runs. Default `true`. |
 | `/sdlc:context-threshold [value]` | Shows or sets `contextThreshold`, the context size at which [Auto-handoff](#auto-handoff) acts. |
 | `/sdlc:log [session id]` | Shows the last 50 lines of `~/.claude/sdlc.log`. |
@@ -463,6 +470,7 @@ matching `PreToolUse` hooks in parallel.
 | `agent-tier-gate.js` | PreToolUse (`Agent`) | An Opus dispatch needs a `TIER` reason. Built-in agents with no model go to Sonnet |
 | `read-trim.js` | PostToolUse (`Read`) | Trims whole-file Reads over 12,000 chars inside sub-agents |
 | `agent-ledger.js` | PostToolUse (`Agent`, `SendMessage`, `TaskStop`), SubagentStop | Records the session's background agents for [Auto-handoff](#auto-handoff). Feedback only: no output, never blocks |
+| `review-guard.js` | PreToolUse (`Agent`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`), PostToolUse (`Agent`, `TaskStop`), PostToolUseFailure (`Agent`), SubagentStart, SubagentStop | Denies edits in the tree a `code-reviewer` is reading, until it stops, its Agent call fails or is interrupted, or 20 minutes pass. Ignored files, `features/*.md`, `run/tracker.md`, `run/reports/*.md` and handoff `.md` files in `tmp/` stay writable. A speed guard: it does not see Bash writes or other sessions. A dispatch with no reviewer start (denied by another hook) locks the tree for 2 minutes, or until a reviewer started after it stops. Reviewers running together in the foreground hold each other's trees until all stop. Step `review-guard` |
 | `pre-commit-feature.js` | PreToolUse | Blocks source commits on trunk. On a branch, blocks them until the feature file has a real requirement |
 | `pre-commit-review.js` | PreToolUse | Blocks unless `.git/.claude-last-review` is fresh and both hashes match |
 | `pending-review-gate.js` | PreToolUse | Dormant. Nothing writes its marker today |
@@ -686,6 +694,8 @@ known from the index at hook time. These shapes are blocked:
 - `-C otherdir`.
 - a `cd` out of the repo.
 - a commit wrapped in `bash -c`, `eval`, `$( )` or a heredoc.
+- a program name or git subcommand computed at run time (`$VAR`, `$(...)`), in a
+  command that mentions git. Write it out literally.
 
 It fails closed by design.
 
@@ -722,8 +732,12 @@ a TDD verdict that depends on the commit message. With the TDD mandate on, the
 marker (and a replayed review-in-flight note) stands only when the TDD gate for the
 current command says continue. A message that carries a `Refactor:` line is never
 answered from the 30-second prior-block marker. The checks run again. Claude writes
-the marker on `TDD_GATE: PASS` by running the `printf` from the block message
-verbatim. That command recomputes both hashes at write time. Then Claude
+the marker on `TDD_GATE: PASS`. It first runs `review-snapshot-cli.js`: the
+`staged` hash it prints must equal the report's `REVIEWED_STAGED` line. If they
+differ, the report has no such line, or the command fails, Claude writes no
+marker and reruns the review. When they are equal, it runs the `printf` from the
+block message verbatim. That command recomputes both hashes at write time. The
+hook does not check the compare itself. Then Claude
 stops. A completed review does not grant permission to commit.
 
 The lock, `.git/.claude-review-in-progress`, means "a review was requested
@@ -847,14 +861,21 @@ value. No real compaction was triggered in testing.
   other by id. That was two runs, each with two short Haiku agents: one for
   survival and reports, one for message and stop. Not tested:
   foreground agents, teammates, long runs or two clears in a row.
+- **Background commands.** The mod does not wait for them or track them, and the
+  list carried across a clear holds agents only. The `auto` handoff does not wait
+  either: it is told to record each under In flight, with where its output goes.
+  Not tested: whether a main-session background command survives `/clear`, or
+  whether its completion reaches the new session.
 - **Draft.** The mod does not act while the prompt box holds text. Text typed
   into the box stays there through a clear and is not sent. Not tested: a draft
   with a paste or an image, or an open slash-command menu.
 
 Known gaps:
 
-- An agent waiting on its own background work may report a stop early and drop
-  off the list (not tested).
+- An agent that ends its turn while its own background command runs reports a
+  stop and drops off the list (probed on 2.1.358). The stop event does not say
+  which agent owns a background command, so the ledger cannot tell. The agent
+  prompts that run a full suite tell the agent to wait for it.
 - Killed agents, and finished agents that were never messaged, are not carried
   across a clear. A messaged agent that then reported a stop is carried, flagged
   as may have finished.
@@ -1150,7 +1171,7 @@ Config-directory files live in `$CLAUDE_CONFIG_DIR`, else `~/.claude`. The excep
 | `orchestration` | no | `orchestrator-mode`, `enforce-review-implementer`, `agent-tier-gate`, `agent-default-model`, `context-budget`, `read-trim`, `auto-handoff` | `auto-handoff` has no alias; see [Auto-handoff](#auto-handoff). `orchestrator-mode`: `/sdlc:orchestrate off` for the current session. It turns on again when the session reads a handoff or tracker file or runs `plan-spec run`. The block is the permanent switch. Set model choices for the review rounds and plan review in `sdlc-review.json` (see [Model steering](#model-steering)). |
 | `features` | no | `session-start-feature`, `pre-commit-feature`, `post-commit-feature` | Per repo: `touch .claude/feature-tracking.disabled`. One file switches off all three. |
 | `tdd` | yes | `tdd-mandate` | Per repo: `touch .claude/tdd-mandate.disabled`, or add the repo to `exempt_repos` in `~/.claude/tdd-mandate.json`. Per path: `exempt_paths` in the same file. See [The TDD mandate](#the-tdd-mandate). |
-| `review` | yes | `review-gate`, `pending-review-gate`, `plan-review` | None. `pending-review-gate.js` is dormant. |
+| `review` | yes | `review-gate`, `pending-review-gate`, `plan-review`, `review-guard` | None. `pending-review-gate.js` is dormant. |
 | `hygiene` | no | `pre-commit-hygiene` | Opt-in. Remove the repo from `~/.claude/hygiene-repos.json`. For one commit, use the emergency override above. |
 | `verification` | no | `pre-pr-verify` | Opt-in. Remove the repo from `~/.claude/verify-repos.json`, or set its `mode` to `advisory` so it warns and never blocks. |
 | `branch-review` | no | `pre-pr-branch-review` | Opt-in. Remove the repo from `~/.claude/branch-review-repos.json`, set its `mode` to `advisory`, or run `/sdlc:branch-review off` in the repo. `/sdlc:steps off branch-review` switches the step off. |

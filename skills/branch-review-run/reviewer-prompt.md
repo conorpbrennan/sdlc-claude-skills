@@ -29,6 +29,8 @@ This section replaces the "containing function only" rule of
   touch. For the cross-file pass, the seam-only rule wins.
 - The pre-commit trailer rules (the `TDD_GATE` line) do not apply. Do not
   write a `TDD_GATE` line.
+- The staged snapshot check does not apply: this review reads HEAD. Do not
+  write a `REVIEWED_STAGED` line.
 
 The criteria and the finding format of `agents/code-reviewer.md` still apply,
 except where this prompt says otherwise.

@@ -44,7 +44,11 @@ const VERIFY_MARKER_NAME = '.claude-last-verify';
 // whole branch against its base. Its own name, never the commit gate's.
 const BRANCH_MARKER_NAME = '.claude-last-branch-review';
 
-// { gitDir, toplevel, notARepo, error, marker, lock, sessionMarker, postLock, pending, verify, branch }
+// A directory of records, one per reviewer in flight on this tree
+// (review-guard.js owns them).
+const REVIEWS_DIR_NAME = '.claude-reviews-running';
+
+// { gitDir, toplevel, notARepo, error, marker, lock, sessionMarker, postLock, pending, verify, branch, reviews }
 //
 // The paths are null whenever the repository could not be located, whether
 // because there is none or because git could not be read. A caller must not
@@ -66,6 +70,7 @@ function markerPaths(cwd) {
             pending: null,
             verify: null,
             branch: null,
+            reviews: null,
         };
     }
     // `--git-dir` is relative ('.git') in a main worktree and absolute in a linked
@@ -83,6 +88,7 @@ function markerPaths(cwd) {
         pending: path.join(base, PENDING_NAME),
         verify: path.join(base, VERIFY_MARKER_NAME),
         branch: path.join(base, BRANCH_MARKER_NAME),
+        reviews: path.join(base, REVIEWS_DIR_NAME),
     };
 }
 
@@ -94,5 +100,6 @@ module.exports = {
     PENDING_NAME,
     VERIFY_MARKER_NAME,
     BRANCH_MARKER_NAME,
+    REVIEWS_DIR_NAME,
     markerPaths,
 };
