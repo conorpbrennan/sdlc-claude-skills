@@ -32,7 +32,9 @@ is the single source for the full contract, and this file does not restate it.
   foreground calls of `for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
   (timeout 600000, at most 6 calls). If the suite is still running after 6
   calls, it did not finish: not a pass and not a red gate. Report it as did not
-  finish. Exit 2 with `gave up` means the suite did not run: report that the same
+  finish. This is the one exception to "do not end your turn while it runs":
+  end it, and say in the report that the suite may still be running and holding
+  the host lock. Exit 2 with `gave up` means the suite did not run: report that the same
   way. Report a `SLOW:`
   line; never skip or delete a test to get under it.
 - Write program names literally in shell commands. No `$VAR` or `$(...)` as

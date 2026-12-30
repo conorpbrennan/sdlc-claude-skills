@@ -529,7 +529,8 @@ while someone works that out is cheap; one per step is not.
 
 **Rule.** Use the marker command the hook's block message prints, verbatim,
 with the fourth line naming the reviewer agent and round. Never compose the
-hash by hand. Record every review round through the timing-log CLI, with the
+hash by hand. Run it on a review PASS only after the staged-hash compare of
+§18.2 step 5. Record every review round through the timing-log CLI, with the
 step id as a key on the record (`step=<id>`), so a round can be joined to the
 step and the commit afterwards: agent, round and verdict alone do not say
 what was reviewed.
@@ -1383,7 +1384,9 @@ foreground calls of
 `for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
 (timeout 600000, at most 6 calls). If the suite is still running after 6
 calls, it did not finish: not a pass and not a red gate. Report it as did not
-finish. Exit 2 with `gave up` means the suite did not run: report that the same
+finish. This is the one exception to "do not end your turn while it runs": end
+it, and say in the report that the suite may still be running and holding the
+host lock. Exit 2 with `gave up` means the suite did not run: report that the same
 way. In either case end with `TDD_GATE: FAIL` and name that as the reason.
 
 SNAPSHOT CLI: <absolute path of review-snapshot-cli.js, in the folder the

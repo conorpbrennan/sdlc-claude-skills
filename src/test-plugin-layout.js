@@ -730,6 +730,18 @@ const RUN_RULES = [
         /Do not end your turn while it runs.*grep -q '\^suite-rc=' <output file>/],
     ['the verifier does not end its turn on a running suite', 'agents/verifier.md',
         /Do not end your turn while it runs.*grep -q '\^suite-rc=' <output file>/],
+    ['the always-on snippet compares the staged hash before the marker', 'instructions/claude-md-snippet.md',
+        /\*\*PASS\*\*, first run [^.]*review-snapshot-cli\.js` \(path in the block message\)[^.]*`staged` hash with the report's `REVIEWED_STAGED` line\. If they differ, the report has no such line, or the command fails, do not write the marker: show [^.]*both values and rerun the review\./],
+    ['the plan marker rule compares the staged hash first', REFERENCE,
+        /Use the marker command the hook's block message prints[^#]*only after the staged-hash compare of §18\.2/],
+    ['the implementer names the one exception to waiting', 'agents/implementer.md',
+        /did not finish[^#]*one exception to "do not end your turn while it runs"[^.]*may still be running and holding the host lock/i],
+    ['the plan reviewer names the one exception to waiting', REFERENCE,
+        /### 21\.2 The reviewer.*one exception to "do not end your turn while it runs"[^.]*may still be running and holding the host lock.*### 21\.3/i],
+    ['a review failed only on an unrun suite counts as a round', 'skills/plan-spec/SKILL.md',
+        /dispatch the review again\. The failed review still counts toward `maxRounds`/],
+    ['the README names the suite-lock limits as an overlap case', 'README.md',
+        /Runs that do not share the lock can overlap \([^)]*limits in `src\/hooks\/lib\/suite-lock\.js`/],
 ];
 for (const [name, rel, needle] of RUN_RULES) assert(name, needle.test(flat(rel)), true);
 

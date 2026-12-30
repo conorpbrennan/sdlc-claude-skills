@@ -26,6 +26,7 @@
 - commands/orchestrate.md
 - commands/verify.md
 - hooks/hooks.json
+- instructions/claude-md-snippet.md
 - skills/branch-review-run/reviewer-prompt.md
 - skills/code-review-pre-commit/SKILL.md
 - skills/plan-spec/SKILL.md
@@ -51,6 +52,18 @@
 - tools/test-suite-stamp.js
 
 ## History
+
+- 2026-12-30 `aa6d222` — review: bring README and run instructions up to date
+  - .claude-plugin/plugin.json
+  - README.md
+  - agents/implementer.md
+  - agents/verifier.md
+  - skills/plan-spec/SKILL.md
+  - skills/plan-spec/reference.md
+  - src/hooks/pre-commit-review.js
+  - src/hooks/test-pre-commit-review.js
+  - src/test-plugin-layout.js
+  - tools/suite-stamp.js
 
 - 2026-12-30 `d84ab3b` — review: fix seven branch review findings
   - .claude-plugin/plugin.json

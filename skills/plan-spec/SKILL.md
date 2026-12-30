@@ -227,7 +227,9 @@ Per step:
    not run: not a red gate, so dispatch no fix for it. Run it again when the
    lock is free. A report that says a suite did not finish is not a pass either.
    A review whose only FAIL reason is a suite that did not run or finish gets
-   no fix round: dispatch the review again.
+   no fix round: dispatch the review again. The failed review still counts
+   toward `maxRounds`: it ended `TDD_GATE: FAIL`, so the next dispatch is the
+   next round. At the cap, do not dispatch; ask the owner.
 
 Running a plan puts the main session in **orchestrator mode** (the
 `orchestrator-mode` hook; §7). It denies main-session edits outside handoffs,
