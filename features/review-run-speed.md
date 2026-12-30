@@ -23,12 +23,14 @@
 - agents/code-reviewer.md
 - agents/implementer.md
 - commands/orchestrate.md
+- commands/verify.md
 - hooks/hooks.json
 - skills/code-review-pre-commit/SKILL.md
 - skills/plan-spec/reference.md
 - src/hooks/lib/commit-command.js
 - src/hooks/lib/review-markers.js
 - src/hooks/lib/steps.js
+- src/hooks/lib/suite-lock.js
 - src/hooks/review-guard.js
 - src/hooks/review-snapshot-cli.js
 - src/hooks/test-commit-command.js
@@ -37,6 +39,8 @@
 - src/hooks/test-steps.js
 - src/test-implementer-brief-rules.js
 - src/test-plugin-layout.js
+- tools/suite-stamp.js
+- tools/test-suite-stamp.js
 
 ## History
 

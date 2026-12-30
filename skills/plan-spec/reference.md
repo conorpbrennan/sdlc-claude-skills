@@ -757,7 +757,10 @@ named no artefact and the brief was whatever the orchestrator typed.
 **Running the full suite.** A plan names one full-suite command, verbatim, in
 its working constraints (§20.2). Where the repo has a verify command, it is
 that one, with coverage.
-Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background. The orchestrator writes it to a file and puts that
+Keep it on one line and join suites with `&&` only: nothing after the list, no suite in the background.
+A full suite runs only through `suite-stamp.js run`, which lets one run per host
+go at a time; the rest print `WAITING` and wait. Run it as a background command:
+wait plus run can pass the 10 minute foreground limit. The orchestrator writes it to a file and puts that
 path and the path of `suite-stamp.js` (`tools/`, two levels above this skill's
 directory) in every implementer prompt. It is run as
 `suite-stamp.js run --cmd-file <file>` and reused with `check`: a green run
@@ -1319,7 +1322,8 @@ Rules for you specifically:
   exists, and quote the failure text (§11). Nothing beyond that run.
 - Run the whole GATE yourself and quote each condition's command and result.
 - Full suite: `node <suite-stamp> run --cmd-file <file>`, only if your GATE
-  names it (§16, "Running the full suite").
+  names it (§16, "Running the full suite"). Run it as a background command;
+  it may wait for another run.
 - Tests follow `agents/code-reviewer.md` 2.2-2.7; at most eight functions;
   a case is a row.
 - Test-writing rules (Sonar S5778, S9073, S9002, S8993, S8999):

@@ -12,12 +12,15 @@ const path = require('path');
 const { isolateGitEnv } = require('../src/hooks/lib/isolate-git-env.js');
 
 isolateGitEnv();
+// This file may itself run inside a suite-stamp run.
+delete process.env.SDLC_SUITE_LOCK_HELD;
+delete process.env.SDLC_SUITE_LOCK_WAIT;
 
 const TOOL = path.join(__dirname, 'suite-stamp.js');
 const CMD = 'echo ran >> "$RUNS"';
 
-// Returns: { dir, runs, git } - a scratch repository with one commit, and the
-//   file the suite command appends to (outside the repository).
+// Returns: { dir, runs, lock, git } - a scratch repository with one commit, the
+//   file the suite command appends to and its lock directory (both outside it).
 function makeRepo() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-stamp-'));
     const dir = path.join(root, 'repo');
@@ -30,19 +33,24 @@ function makeRepo() {
     fs.writeFileSync(path.join(dir, 'features', 'f.md'), 'record\n');
     git('add', '-A');
     git('commit', '-q', '-m', 'init');
-    return { dir, runs: path.join(root, 'runs'), git };
+    return { dir, runs: path.join(root, 'runs'), lock: path.join(root, 'lock'), git };
 }
 
+const envFor = (repo, env) => ({ ...process.env, RUNS: repo.runs, SDLC_SUITE_LOCK_DIR: repo.lock, ...env });
+
 function tool(repo, args, env) {
-    return spawnSync('node', [TOOL, ...args], {
-        cwd: repo.dir, encoding: 'utf-8', env: { ...process.env, RUNS: repo.runs, ...env },
-    });
+    return spawnSync('node', [TOOL, ...args], { cwd: repo.dir, encoding: 'utf-8', env: envFor(repo, env) });
+}
+
+function commandFile(repo, command, name = 'cmd') {
+    const file = path.join(path.dirname(repo.runs), name);
+    fs.writeFileSync(file, command + '\n');
+    return file;
 }
 
 // Runs `run` or `check` on a command, which travels in a file outside the repo.
 function suite(repo, mode, command, env) {
-    const file = path.join(path.dirname(repo.runs), 'cmd');
-    fs.writeFileSync(file, command + '\n');
+    const file = commandFile(repo, command);
     return tool(repo, [mode, '--cmd-file', file], env);
 }
 
@@ -55,6 +63,25 @@ const read = (repo, rel) => {
     const file = path.join(repo.dir, rel);
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : null;
 };
+
+// Starts `run` without waiting. Returns: { child, err(), ended }.
+function start(repo, command, env) {
+    const child = spawn('node', [TOOL, 'run', '--cmd-file', commandFile(repo, command)], {
+        cwd: repo.dir, stdio: ['ignore', 'ignore', 'pipe'], env: envFor(repo, env),
+    });
+    let err = '';
+    child.stderr.on('data', (d) => { err += d; });
+    const ended = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    return { child, err: () => err, ended };
+}
+
+async function until(condition, what) {
+    const deadline = Date.now() + 30000;
+    while (!condition()) {
+        assert.ok(Date.now() < deadline, what);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+}
 
 // Returns: the paths of the coverage copies kept in the git dir.
 const copies = (repo) => fs.readdirSync(path.join(repo.dir, '.git'))
@@ -114,29 +141,24 @@ test('check after a green run, by what changed since', () => {
     }
 });
 
-test('runs that must not be reusable', () => {
+test('a red, killed or tree-changing run is not reusable and drops an earlier stamp', () => {
+    const red = { status: 1, signal: null };
+    // [name, command, the run's result, whether a green run of it comes first]
     const rows = [
-        ['failing command', 'exit 3', 3],
-        ['failing command in a pipe', 'false | tail -1', 1],
-        ['earlier command fails', 'false; true', 1],
-        ['run that changes the tree', 'echo x > made.py', 0],
+        ['failing command', 'exit 3', { status: 3, signal: null }],
+        ['failing command in a pipe', 'false | tail -1', red],
+        ['earlier command fails', 'false; true', red],
+        ['run that changes the tree', 'echo x > made.py', { status: 0, signal: null }],
+        ['red after green', 'test ! -e "$RUNS.stop"', red, true],
+        ['killed after green', 'if [ -e "$RUNS.stop" ]; then kill -9 $PPID; fi',
+            { status: null, signal: 'SIGKILL' }, true],
     ];
-    for (const [name, cmd, rc] of rows) {
+    for (const [name, cmd, expected, greenFirst] of rows) {
         const repo = makeRepo();
-        assert.strictEqual(suite(repo, 'run', cmd).status, rc, name);
-        assert.strictEqual(suite(repo, 'check', cmd).status, 1, name);
-    }
-});
-
-test('a red or killed run drops the earlier green stamp', () => {
-    const rows = [
-        ['red', 'test ! -e "$RUNS.stop"', { status: 1, signal: null }],
-        ['killed', 'if [ -e "$RUNS.stop" ]; then kill -9 $PPID; fi', { status: null, signal: 'SIGKILL' }],
-    ];
-    for (const [name, cmd, expected] of rows) {
-        const repo = makeRepo();
-        assert.strictEqual(suite(repo, 'run', cmd).status, 0, name);
-        fs.writeFileSync(repo.runs + '.stop', 'x');
+        if (greenFirst) {
+            assert.strictEqual(suite(repo, 'run', cmd).status, 0, name);
+            fs.writeFileSync(repo.runs + '.stop', 'x');
+        }
         const { status, signal } = suite(repo, 'run', cmd);
         assert.deepStrictEqual({ status, signal }, expected, name);
         assert.strictEqual(suite(repo, 'check', cmd).status, 1, name);
@@ -151,7 +173,7 @@ test('a run that ends red drops the stamp an overlapping green run wrote', async
     assert.strictEqual(suite(repo, 'run', cmd).status, 0);
     const file = path.join(path.dirname(repo.runs), 'cmd');
     const a = spawn('node', [TOOL, 'run', '--cmd-file', file], {
-        cwd: repo.dir, stdio: 'ignore', env: { ...process.env, RUNS: repo.runs, ROLE: 'A' },
+        cwd: repo.dir, stdio: 'ignore', env: envFor(repo, { ROLE: 'A', SDLC_SUITE_LOCK_DIR: repo.lock + '-a' }),
     });
     const ended = new Promise((resolve) => a.on('exit', resolve));
     try {
@@ -239,5 +261,132 @@ test('run takes --cmd-file with quotes intact, warns when slow, and exits 2 othe
         const slow = suite(makeRepo(), 'run', CMD, { SUITE_SLOW_SECONDS: String(limit) });
         assert.strictEqual(slow.status, 0, slow.stderr);
         assert.match(slow.stderr, stderr);
+    }
+});
+
+test('one suite at a time: the host lock', async () => {
+    const dead = spawnSync('true').pid;
+    const old = new Date(Date.now() - 60000);
+    // Writes a lock directory as another run would leave it.
+    const plant = (lock, body, aged) => {
+        fs.mkdirSync(lock);
+        const file = path.join(lock, 'holder-x');
+        if (body !== null) fs.writeFileSync(file, body);
+        if (aged) fs.utimesSync(body === null ? lock : file, old, old);
+    };
+    const held = (pid, child) => JSON.stringify({ pid, child, at: Date.now() });
+
+    // [name, holder file (null: none), aged, exit status with no time to wait]
+    const rows = [
+        ['dead pids', held(dead, dead), false, 0],
+        ['dead runner, no suite yet', held(dead, null), false, 0],
+        ['no holder file, old', null, true, 0],
+        ['unparsable holder, old', '{"pid":', true, 0],
+        ['pid 0, old', held(0, null), true, 0],
+        ['live runner', held(process.pid, dead), true, 2],
+        ['no holder file, just made', null, false, 2],
+        ['unparsable holder, just made', '{"pid":', false, 2],
+    ];
+    for (const [name, body, aged, status] of rows) {
+        const repo = makeRepo();
+        plant(repo.lock, body, aged);
+        const r = suite(repo, 'run', CMD, { SDLC_SUITE_LOCK_WAIT: '0' });
+        assert.strictEqual(r.status, status, `${name}: ${r.stderr}`);
+        assert.strictEqual(fs.existsSync(repo.runs), status === 0, name);
+        assert.strictEqual(fs.existsSync(repo.lock), status === 2, name);
+    }
+
+    const waiting = makeRepo();
+    plant(waiting.lock, held(process.pid, null));
+    const gaveUp = suite(waiting, 'run', CMD, { SDLC_SUITE_LOCK_WAIT: '1' });
+    assert.strictEqual(gaveUp.status, 2);
+    assert.match(gaveUp.stderr, new RegExp(`WAITING.*pid ${process.pid}`));
+    assert.match(gaveUp.stderr, /gave up after 1s.*not run/);
+
+    // A red suite releases; a suite that runs suite-stamp does not wait for itself.
+    const repo = makeRepo();
+    assert.strictEqual(suite(repo, 'run', 'exit 3').status, 3);
+    assert.strictEqual(fs.existsSync(repo.lock), false);
+    const inner = commandFile(repo, CMD, 'inner');
+    const nested = suite(repo, 'run', `node '${TOOL}' run --cmd-file '${inner}'`, { SDLC_SUITE_LOCK_WAIT: '1' });
+    assert.strictEqual(nested.status, 0, nested.stderr);
+    assert.strictEqual(fs.readFileSync(repo.runs, 'utf-8'), 'ran\n');
+
+    // Several waiters on one stale lock: every suite runs, none overlaps.
+    const span = 'echo start >> "$RUNS"; sleep 0.3; echo end >> "$RUNS"';
+    const shared = makeRepo();
+    plant(shared.lock, held(dead, dead));
+    const all = [1, 2, 3, 4].map(() => start(shared, span));
+    assert.deepStrictEqual(await Promise.all(all.map((r) => r.ended)), [0, 0, 0, 0]);
+    assert.strictEqual(fs.readFileSync(shared.runs, 'utf-8'), 'start\nend\n'.repeat(4));
+
+    // While A holds: check still answers, and B still stamps after an edit made as it waits.
+    const a = makeRepo();
+    const b = makeRepo();
+    const env = { SDLC_SUITE_LOCK_DIR: a.lock };
+    assert.strictEqual(suite(a, 'run', CMD, env).status, 0);
+    const first = start(a, 'touch "$RUNS.started"; while [ ! -e "$RUNS.go" ]; do sleep 0.05; done', env);
+    let second;
+    try {
+        await until(() => fs.existsSync(a.runs + '.started'), 'A never started');
+        assert.strictEqual(suite(a, 'check', CMD, env).status, 0);
+        second = start(b, CMD, env);
+        await until(() => second.err().includes('WAITING'), 'B never waited');
+        assert.strictEqual(fs.existsSync(b.runs), false);
+        write(b, 'app.py', 'x = 2\n');
+    } finally {
+        fs.writeFileSync(a.runs + '.go', 'x');
+    }
+    assert.deepStrictEqual([await first.ended, await second.ended], [0, 0]);
+    assert.strictEqual(second.err().match(/WAITING/g).length, 1);
+    assert.strictEqual(suite(b, 'check', CMD, env).status, 0, second.err());
+
+    // A killed runner leaves its suite running: the next run waits for it.
+    const orphan = makeRepo();
+    const cmd = 'if [ "$ROLE" = A ]; then sleep 0.5; kill -9 $PPID; sleep 1; echo A >> "$RUNS";'
+        + ' else echo B >> "$RUNS"; fi';
+    const killed = start(orphan, cmd, { ROLE: 'A' });
+    await until(() => killed.child.signalCode === 'SIGKILL', 'the runner was not killed');
+    assert.strictEqual(suite(orphan, 'run', cmd).status, 0);
+    assert.strictEqual(fs.readFileSync(orphan.runs, 'utf-8'), 'A\nB\n');
+
+    // A signal reaches the suite's process group, releases the lock and leaves no stamp.
+    for (const [name, trap, signal, status] of [
+        ['suite dies', '', 'SIGTERM', 1],
+        ['suite traps and exits 0', "trap 'exit 0' TERM; ", 'SIGTERM', 143],
+        ['interrupt', '', 'SIGINT', 1],
+    ]) {
+        const r = makeRepo();
+        const long = `${trap}touch "$RUNS.started"; sleep 20; echo late >> "$RUNS"`;
+        const run = start(r, long);
+        await until(() => fs.existsSync(r.runs + '.started'), name);
+        run.child.kill(signal);
+        assert.strictEqual(await run.ended, status, name);
+        assert.strictEqual(fs.existsSync(r.lock), false, name);
+        assert.strictEqual(fs.existsSync(r.runs), false, name);
+        assert.strictEqual(suite(r, 'check', long).status, 1, name);
+    }
+
+    // The suite cannot be recorded in the lock: it is killed, or its exit 0 is not trusted.
+    // [name, command, ms before the write fails, whether the suite got to finish]
+    for (const [name, command, delay, ran] of [
+        ['suite still running', `trap '' TERM; sleep 2; ${CMD}`, 0, false],
+        ['suite already green', CMD, 1000, true],
+    ]) {
+        const r = makeRepo();
+        const preload = path.join(path.dirname(r.runs), 'enospc.js');
+        fs.writeFileSync(preload, `const fs = require('fs');
+const write = fs.writeFileSync;
+fs.writeFileSync = (file, data, options) => {
+    if (options?.flag !== 'w' || !String(file).includes('holder-')) return write(file, data, options);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${delay});
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+};\n`);
+        const failed = suite(r, 'run', command, { NODE_OPTIONS: `--require=${preload}` });
+        assert.notStrictEqual(failed.status, 0, name);
+        assert.match(failed.stderr, /could not record the suite in the lock.*ENOSPC/, name);
+        assert.strictEqual(fs.existsSync(r.runs), ran, name);
+        assert.strictEqual(fs.existsSync(r.lock), false, name);
+        assert.strictEqual(suite(r, 'check', command).status, 1, name);
     }
 });

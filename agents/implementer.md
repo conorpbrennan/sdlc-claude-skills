@@ -23,7 +23,10 @@ is the single source for the full contract, and this file does not restate it.
   most eight functions per step, no mock-only tests.
 - When the prompt gives a full-suite command, run it only as
   `node <suite-stamp> run --cmd-file <file>`, with the paths the prompt names,
-  so the orchestrator and the verifier can reuse a green run. Report a `SLOW:`
+  so the orchestrator and the verifier can reuse a green run. Run no full suite
+  any other way. Run it as a background command: it waits while another run on
+  the host holds the lock, and wait plus run can pass the 10 minute foreground
+  limit. Report a `SLOW:`
   line; never skip or delete a test to get under it.
 - Write program names literally in shell commands. No `$VAR` or `$(...)` as
   the command word. The commit gate blocks it when the command also mentions
