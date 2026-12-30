@@ -369,7 +369,7 @@ test('one suite at a time: the host lock', async () => {
     // Writes a lock directory as another run would leave it.
     const plant = (lock, body, aged) => {
         fs.mkdirSync(lock);
-        const file = path.join(lock, 'holder-x');
+        const file = path.join(lock, 'holder-1-0123456789ab');
         if (body !== null) fs.writeFileSync(file, body);
         if (aged) fs.utimesSync(body === null ? lock : file, old, old);
     };
@@ -396,6 +396,25 @@ test('one suite at a time: the host lock', async () => {
     }
 
     const waiting = makeRepo();
+    // A directory holding what the lock did not make: nothing in it goes, and
+    // the run ends at once. [name, what is in it]
+    for (const [name, files] of [['files and a subdirectory', ['notes.txt', 'holder-notes.txt', 'sub/data.json']],
+        ['a space in a holder-like name', ['holder-1 copy']],
+        ['a subdirectory only', ['sub/data.json']]]) {
+        const repo = makeRepo();
+        for (const rel of files) {
+            const file = path.join(repo.lock, rel);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, 'mine');
+            fs.utimesSync(file, old, old);
+        }
+        const r = suite(repo, 'run', CMD, { SDLC_SUITE_LOCK_WAIT: '30' });
+        assert.strictEqual(r.status, 2, name);
+        assert.match(r.stderr, /holds files the lock did not make.*The suite was not run/, name);
+        assert.deepStrictEqual(files.filter((rel) => !fs.existsSync(path.join(repo.lock, rel))), [], name);
+        assert.strictEqual(fs.existsSync(repo.runs), false, name);
+    }
+
     plant(waiting.lock, held(process.pid, null));
     const gaveUp = suite(waiting, 'run', CMD, { SDLC_SUITE_LOCK_WAIT: '1' });
     assert.strictEqual(gaveUp.status, 2);

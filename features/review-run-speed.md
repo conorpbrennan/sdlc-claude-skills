@@ -53,6 +53,11 @@
 
 ## History
 
+- 2026-12-30 `9bc4113` — suite-stamp: keep the live split index and read names byte for byte
+  - .claude-plugin/plugin.json
+  - tools/suite-stamp.js
+  - tools/test-suite-stamp.js
+
 - 2026-12-30 `70e0abd` — review: fix round 2 branch review findings
   - .claude-plugin/plugin.json
   - README.md

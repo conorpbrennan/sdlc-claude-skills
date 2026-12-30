@@ -98,9 +98,12 @@ function stepOn(cwd) {
     return stepState(STEP_ID, { cwd }).on;
 }
 
-// Returns: the directory holding one index directory per session.
+// Returns: the directory holding one index directory per session. The default
+//   is per user, as the temp directory can be shared; Windows has no uid and a
+//   temp directory per user.
 function stateRoot() {
-    return process.env[STATE_DIR_ENV] || path.join(os.tmpdir(), 'sdlc-review-guard');
+    const user = process.getuid ? `-${process.getuid()}` : '';
+    return process.env[STATE_DIR_ENV] || path.join(os.tmpdir(), `sdlc-review-guard${user}`);
 }
 
 // Args:
@@ -224,7 +227,9 @@ function recordOf(input, cwd) {
 // Args:
 //   input: PreToolUse of the Agent tool.
 //   cwd: the session's directory.
-// Returns: null; records the tree under review and indexes the record.
+// Returns: null; records the tree under review and indexes the record. A record
+//   that cannot be indexed is removed and the error thrown: no release would
+//   find it.
 function onDispatch(input, cwd) {
     const found = recordOf(input, cwd);
     if (!found || !stepOn(cwd)) return null;
@@ -234,9 +239,15 @@ function onDispatch(input, cwd) {
     }
     fs.mkdirSync(found.dir, { recursive: true });
     writeWhole(found.record, JSON.stringify({ at: Date.now() }));
-    const index = sessionDir(input.session_id);
-    fs.mkdirSync(index, { recursive: true });
-    writeWhole(path.join(index, input.tool_use_id), found.record);
+    // The record goes first: an entry without one is removed by any reader.
+    try {
+        const index = sessionDir(input.session_id);
+        fs.mkdirSync(index, { recursive: true });
+        writeWhole(path.join(index, input.tool_use_id), found.record);
+    } catch (e) {
+        removeRecord(found.record);
+        throw e;
+    }
     return null;
 }
 

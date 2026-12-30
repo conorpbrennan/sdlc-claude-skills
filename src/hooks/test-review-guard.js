@@ -161,6 +161,25 @@ for (const [name, before, last, denied] of CASES) {
     assert(name, [r.status, r.out ? r.out.hookSpecificOutput.permissionDecision : null], [0, denied ? 'deny' : null]);
 }
 
+console.log('\nstate dir:');
+{
+    // A file where the state dir should be: no index can be written, for any user.
+    const s = scratch();
+    fs.writeFileSync(s.state, '');
+    const sent = run(s, dispatch('t1')());
+    for (const step of [subStart('ag1'), launched('t1', 'ag1'), subStop('ag1')]) run(s, step());
+    const after = run(s, edit('src/a.js')(s));
+    assert('unwritable state dir: warns, leaves no lock', [/review-guard:/.test(sent.err), after.out, fs.readdirSync(path.join(s.main, '.git', RECORDS))], [true, null, []]);
+
+    const own = scratch();
+    const temp = path.dirname(own.state);
+    const env = { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp };
+    delete env.SDLC_REVIEW_GUARD_STATE_DIR;
+    spawnSync('node', [HOOK], { input: JSON.stringify({ session_id: 's1', cwd: own.main, ...dispatch('t1')() }), cwd: own.main, env });
+    const name = process.getuid ? `sdlc-review-guard-${process.getuid()}` : 'sdlc-review-guard';
+    assert('default state dir is per user', fs.existsSync(path.join(temp, name, 's1', 't1')), true);
+}
+
 console.log('\nmessage, bad state, step switch:');
 {
     const s = scratch();

@@ -11,6 +11,8 @@
 // A holder is stale when both pids are dead; an unreadable or half-written one,
 // or a directory with no file, only once it is older than GRACE_MS. A stale
 // file is removed by its own name, so a waiter cannot remove a newer holder's.
+// Only holder files are removed, and the directory only when empty. A directory
+// holding other names and no holder is not the lock's: the wait ends at once.
 //
 // Limits: a pid reused by another process reads as alive. A runner killed
 // between starting the suite and recording its pid leaves a lock that reads as
@@ -23,6 +25,8 @@ const fs = require('fs');
 const path = require('path');
 
 const PREFIX = 'holder-';
+// A holder file's whole name: the prefix, the runner's pid, six random bytes.
+const HOLDER_NAME = new RegExp(`^${PREFIX}\\d+-[0-9a-f]{12}$`);
 const GRACE_MS = 5000;
 const POLL_MS = 200;
 const REPORT_MS = 60000;
@@ -103,8 +107,10 @@ function clearEntry(file) {
     return { holder: null, error: remove(file, fs.unlinkSync) };
 }
 
-// Removes what is stale in the lock directory, and the directory once empty.
-// Returns: { holder, error }, as clearEntry; the last of each found.
+// Removes the stale holder files in the lock directory, and the directory once
+// empty.
+// Returns: { holder, error }, as clearEntry; the last of each found. foreign is
+//   true when the directory holds other names and no holder file.
 function clearStale(dir) {
     const found = { holder: null, error: null };
     let names;
@@ -113,7 +119,9 @@ function clearStale(dir) {
     } catch (e) {
         return { holder: null, error: e.code === 'ENOENT' ? null : e.code };
     }
-    for (const name of names) {
+    const holders = names.filter((name) => HOLDER_NAME.test(name));
+    if (names.length && !holders.length) return { ...found, foreign: true };
+    for (const name of holders) {
         const { holder, error } = clearEntry(path.join(dir, name));
         found.holder = holder || found.holder;
         found.error = error || found.error;
@@ -172,13 +180,17 @@ function describe({ holder, error }) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Waits for the lock. Throws after the wait limit.
+// Waits for the lock. Throws after the wait limit, or at once when the lock
+// directory holds only what the lock did not make.
 async function wait(dir, name) {
     const limit = waitSeconds();
     const deadline = Date.now() + limit * 1000;
     let report = 0;
     while (!take(dir, name)) {
         const seen = clearStale(dir);
+        if (seen.foreign) {
+            throw new Error(`${dir} holds files the lock did not make; name a directory of its own. The suite was not run.`);
+        }
         // Freed by the clearing above: take it without reporting a wait.
         if (!fs.existsSync(dir) && take(dir, name)) return;
         if (Date.now() >= deadline) {

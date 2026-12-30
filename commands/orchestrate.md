@@ -35,8 +35,9 @@ prompt is submitted. This command only reports. Do not edit any state file.
   when the mode turns on; nothing enforces it. On 19 Oct 2026 the weekly
   analysis put commit reviews at about 9% of spend, with Opus orchestrator
   turns a large share of the rest.
-- The end-of-run `/sdlc:verify` runs the full test suite with coverage first,
-  so expect it to be slow.
+- The end-of-run `/sdlc:verify` needs a green full-suite run first. It reuses
+  one already stamped for the same tree and command; otherwise it runs the
+  suite, so expect that to be slow.
 - No edits to the tree under review until the reviewer's report is in.
 - Trust the implementer's report. It ends with the test command it ran, the
   pass/fail summary line and `git diff --stat`. Do not re-run the tests or
