@@ -132,6 +132,10 @@ const findingsRows = [
     ['Not read "- None found" is empty', build({ extra: '## Not read\n- None found' }), r => r.verdict === 'PASS' && r.notRead.length === 0],
     ['Not read "None found, checked: a, b" is empty', build({ extra: '## Not read\nNone found, checked: a.js, b.js' }), r => r.verdict === 'PASS' && r.notRead.length === 0],
     ['non-group pass needs no Seams', build(), r => r.verdict === 'PASS'],
+    ['REVIEWED_STAGED after Not read None is ignored', build({ notRead: '## Not read\nNone\n\nREVIEWED_STAGED: 3f2a9c0d' }), r => r.verdict === 'PASS' && r.notRead.length === 0],
+    ['REVIEWED_STAGED leaves a Not read bullet', build({ notRead: '## Not read\n- src/x.js\nREVIEWED_STAGED: 3f2a9c0d' }), r => r.verdict === 'FAIL' && r.notRead.length === 1],
+    ['REVIEWED_STAGED followed by prose is still prose', build({ notRead: '## Not read\nREVIEWED_STAGED: two files were skipped' }),
+        r => r.verdict === 'FAIL' && r.problems.some(p => /Not read/.test(p))],
     ['Not read prose without bullets fails closed', build({ extra: '## Not read\nI could not open some files.' }),
         r => r.verdict === 'FAIL' && r.problems.some(p => /Not read/.test(p))],
 ];

@@ -192,8 +192,13 @@ Per step:
    `git worktree add <dir> HEAD`, then pipe `git diff --cached` into
    `git apply --index` there. `--index` is not optional. Tell it which paths
    in the diff are not the step's work.
-5. **On PASS:** run the printf recipe from the block message verbatim, log
-   the round with `step=<id>`, retry the commit.
+5. **On PASS:** first run
+   `node "<path from the block message>/review-snapshot-cli.js"` in the main
+   tree and compare its `staged` hash with the report's `REVIEWED_STAGED`
+   line. If they differ, the report has no such line, or the command fails,
+   do not write the marker: show both values and rerun the review. When they
+   are equal, run the printf recipe from the block message verbatim, log the
+   round with `step=<id>`, retry the commit.
 6. **On FAIL:** §18.3. Check what the finding *rests on* before choosing the
    remedy — a claim about what the repository already contains is what
    decides between a fix and a remediation, and it is as unchecked as a

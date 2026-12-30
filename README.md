@@ -861,8 +861,10 @@ value. No real compaction was triggered in testing.
 
 Known gaps:
 
-- An agent waiting on its own background work may report a stop early and drop
-  off the list (not tested).
+- An agent that ends its turn while its own background command runs reports a
+  stop and drops off the list (probed on 2.1.358). The stop event does not say
+  which agent owns a background command, so the ledger cannot tell. The agent
+  prompts that run a full suite tell the agent to wait for it.
 - Killed agents, and finished agents that were never messaged, are not carried
   across a clear. A messaged agent that then reported a stop is carried, flagged
   as may have finished.

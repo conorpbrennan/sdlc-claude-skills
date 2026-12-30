@@ -702,6 +702,28 @@ assert('the deep reviewer reads the path it was handed',
 assert('the deep reviewer fails closed when the base criteria cannot be read',
     /cannot be read[\s\S]{0,300}TDD_GATE: FAIL/.test(DEEP_AGENT), true);
 
+console.log('\nA plan run holds its marker and its verify result to the same rules:');
+const flat = rel => fs.readFileSync(path.join(ROOT, rel), 'utf-8').replace(/\s+/g, ' ');
+const REFERENCE = 'skills/plan-spec/reference.md';
+// name, file, what its text must match
+const RUN_RULES = [
+    ['the plan run compares the staged hash before the marker', 'skills/plan-spec/SKILL.md',
+        /On PASS:\*\* first run [^.]*review-snapshot-cli\.js[\s\S]{0,400}REVIEWED_STAGED[\s\S]{0,300}do not write the marker/],
+    ['the plan reviewer prompt gives the snapshot CLI path', REFERENCE, /### 21\.2 The reviewer.*SNAPSHOT CLI: <absolute path of review-snapshot-cli\.js.*### 21\.3/],
+    ['the plan reviewer runs a full suite through suite-stamp', REFERENCE,
+        /### 21\.2 The reviewer.*only as `node <suite-stamp> run --cmd-file <file>`.*### 21\.3/],
+    ['an implementer reads a gave-up exit as not run', REFERENCE, /Exit 2 with `gave up` means the suite did not run, not a red gate/],
+    ['the verifier budget leaves out the lock wait and the suite', 'agents/verifier.md',
+        /time spent waiting for the suite lock and running the full suite does not count/i],
+    ['the verifier fails a suite that did not run', 'agents/verifier.md', /`gave up`[^.]*did not run[^.]*`VERIFY_GATE: FAIL`/],
+    ['verify fails a suite that did not run', 'commands/verify.md', /`gave up`[^.]*did not run[^.]*`VERIFY_GATE: FAIL`/],
+    ['the implementer does not end its turn on a running suite', 'agents/implementer.md',
+        /Do not end your turn while it runs.*grep -q '\^suite-rc=' <output file>/],
+    ['the verifier does not end its turn on a running suite', 'agents/verifier.md',
+        /Do not end your turn while it runs.*grep -q '\^suite-rc=' <output file>/],
+];
+for (const [name, rel, needle] of RUN_RULES) assert(name, needle.test(flat(rel)), true);
+
 console.log('\nThe reviewers carry a maxTurns safety net:');
 // Evidence (Sep-Oct runs): code-reviewer max 57 turns, deep max 39. The caps cut runaways only.
 const REVIEWER_TURN_CAPS = { 'code-reviewer.md': 75, 'code-reviewer-deep.md': 60 };

@@ -28,6 +28,8 @@ const MIN_CHECKED_ITEMS = 2;
 const MIN_ITEM_LENGTH = 3;
 
 const TRAILER = /^BRANCH_GATE: (PASS|FAIL)$/;
+// The pre-commit trailer's staged hash. A branch report may carry it; it says nothing here.
+const STAGED_LINE = /^REVIEWED_STAGED: \S+$/;
 const SECTION_HEADING = /^##\s+Q([1-7])\b/;
 const SECTION_END = /^(## |### F)/;
 const FINDING_ANY = /^###\s+F\d+/;
@@ -119,6 +121,7 @@ function scanFindingsAndNotRead(lines) {
         findings[findings.length - 1].evidence = hit ? hit[0] : null;
     };
     for (const line of lines) {
+        if (STAGED_LINE.test(line.trim())) continue;
         if (SECTION_END.test(line)) {
             closeFinding();
             bodyLines = [];

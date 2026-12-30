@@ -85,13 +85,24 @@ repository, and never write to the feature record. The recorder does that.
 ## Budget
 
 At most 20 probe commands or 15 minutes. Past that, the remaining criteria
-are UNVERIFIED.
+are UNVERIFIED. Time spent waiting for the suite lock and running the full
+suite does not count toward the 15 minutes.
+
+When the prompt asks for the full suite, run it as a background command. Do
+not end your turn while it runs: SubagentStop fires even then, and the session
+drops you from its list of live agents. Append `; echo suite-rc=$?` to the
+command, then wait in foreground calls of
+`for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
+(timeout 600000, at most 6 calls). These calls do not count toward the 20
+commands. If it exits 2 with `gave up`, the suite
+did not run: say so in SUMMARY and end with `VERIFY_GATE: FAIL`.
 
 ## Output
 
 A short SUMMARY paragraph, then exactly the table `| # | Result | Evidence |`,
 one row per criterion, then `VERIFY_GATE: PASS` or `VERIFY_GATE: FAIL` as
-the last line. PASS only when every row is PASS. Nothing follows the
+the last line. PASS only when every row is PASS and any full suite the prompt
+asked for ran and passed. Nothing follows the
 trailer. Keep evidence to one line per row: the command, then the observed
 output, with no `|` inside a cell.
 

@@ -122,6 +122,15 @@ for (const [name, setUp, change] of PORCELAIN_BLIND) {
     assert(`${name}: porcelain same`, git(dir, 'status', '--porcelain', '-z'), before);
 }
 
+console.log('\nA plan reviewer\'s worktree gives the main tree\'s staged hash:');
+{
+    const dir = newRepo();
+    const tree = path.join(sandbox, 'tree-' + repos);
+    git(dir, 'worktree', 'add', '-q', tree, 'HEAD');
+    execFileSync('git', ['apply', '--index'], { cwd: tree, input: git(dir, 'diff', '--cached', '--binary') });
+    assert('staged hash is equal across the two trees', snapshot(tree).staged, snapshot(dir).staged);
+}
+
 console.log('\nA snapshot that cannot be taken prints no hash line:');
 const BAD = [
     ['not a repository', () => fs.mkdtempSync(path.join(sandbox, 'plain-'))],

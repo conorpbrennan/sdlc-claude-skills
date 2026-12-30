@@ -1323,7 +1323,8 @@ Rules for you specifically:
 - Run the whole GATE yourself and quote each condition's command and result.
 - Full suite: `node <suite-stamp> run --cmd-file <file>`, only if your GATE
   names it (§16, "Running the full suite"). Run it as a background command;
-  it may wait for another run.
+  it may wait for another run. Wait for it to finish before you end your turn.
+  Exit 2 with `gave up` means the suite did not run, not a red gate.
 - Tests follow `agents/code-reviewer.md` 2.2-2.7; at most eight functions;
   a case is a row.
 - Test-writing rules (Sonar S5778, S9073, S9002, S8993, S8999):
@@ -1375,6 +1376,16 @@ applied to both its tree and its index, so the diff under review is
 `git diff --cached` there. Run every test in that worktree, never in the
 main tree (§7a.2). Your working directory resets between commands, so every
 command carries its own `cd <path> &&`.
+A full suite, if the GATE below is one, runs only as
+`node <suite-stamp> run --cmd-file <file>`, as a background command with
+`; echo suite-rc=$?` appended. Do not end your turn while it runs: wait in
+foreground calls of
+`for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
+(timeout 600000, at most 6 calls). Exit 2 with `gave up` means the suite did
+not run.
+
+SNAPSHOT CLI: <absolute path of review-snapshot-cli.js, in the folder the
+block message names>. Run it for your snapshot check.
 
 PATHS IN THIS DIFF THAT ARE NOT THE STEP'S WORK:
 <the always-permitted paths from §20.2 that appear in this diff — the

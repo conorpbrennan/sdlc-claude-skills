@@ -77,8 +77,12 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/;
 // The line of the section 21.2 reviewer prompt that names the tree.
 // The path ends at ":", "." or "," before a space, at " (" or at the line end.
 const WORKTREE_LINE = /Work in the worktree at (.+?)(?=[:.,](?:\s|$)|[ \t]+\(|[ \t]*$)/m;
-// Paths a run writes while a review is in flight; none is reviewed.
-const ALWAYS_ALLOWED = Object.freeze([/^features\/[^/]+\.md$/, /^run\/tracker\.md$/, /^run\/reports\/[^/]+\.md$/]);
+// Paths a run writes while a review is in flight; none is reviewed. A handoff
+// must not wait for a reviewer: the name test is orchestrator-mode.js's, held
+// to tmp/, where /sdlc:handoff writes.
+const ALWAYS_ALLOWED = Object.freeze([
+    /^features\/[^/]+\.md$/, /^run\/tracker\.md$/, /^run\/reports\/[^/]+\.md$/, /^tmp\/[^/]*handoff[^/]*\.md$/i,
+]);
 
 // Args:
 //   message: what the guard could not do.
@@ -332,8 +336,8 @@ function realTarget(file) {
 // Args:
 //   toplevel: the tree's root.
 //   rel: a path inside it, with forward slashes.
-// Returns: true when the path may be edited during a review: a run file or a
-//   gitignored one. Also true, with a warning, when git cannot say.
+// Returns: true when the path may be edited during a review: a run file, a
+//   handoff file or a gitignored one. Also true, with a warning, when git cannot say.
 function isExempt(toplevel, rel) {
     if (ALWAYS_ALLOWED.some(pattern => pattern.test(rel))) return true;
     // check-ignore exits 0 for an ignored path and 1 for any other.

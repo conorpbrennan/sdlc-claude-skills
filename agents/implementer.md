@@ -26,7 +26,11 @@ is the single source for the full contract, and this file does not restate it.
   so the orchestrator and the verifier can reuse a green run. Run no full suite
   any other way. Run it as a background command: it waits while another run on
   the host holds the lock, and wait plus run can pass the 10 minute foreground
-  limit. Report a `SLOW:`
+  limit. Do not end your turn while it runs:
+  SubagentStop fires even then, and the session drops you from its list of
+  live agents. Append `; echo suite-rc=$?` to the command, then wait in
+  foreground calls of `for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
+  (timeout 600000, at most 6 calls). Report a `SLOW:`
   line; never skip or delete a test to get under it.
 - Write program names literally in shell commands. No `$VAR` or `$(...)` as
   the command word. The commit gate blocks it when the command also mentions
