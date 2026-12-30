@@ -223,9 +223,10 @@ Per step:
 9. **Do not rerun a green suite.** Before running the plan's full-suite
    command yourself, run `node <suite-stamp> check --cmd-file <file>`
    (§16, "Running the full suite"). Exit 0 is the result: quote its line and
-   do not run the suite. Exit 2 from `run` with `gave up` means the suite did
-   not run: not a red gate, so dispatch no fix for it. Run it again when the
-   lock is free. A report that says a suite did not finish is not a pass either.
+   do not run the suite. Exit 2 from `run` with a `suite-stamp:` line that says
+   the suite was not run means it did not run: not a red gate, so dispatch no
+   fix for it. Run it again when the lock is free, or once the error the line
+   names is fixed. A report that says a suite did not finish is not a pass either.
    A review whose only FAIL reason is a suite that did not run or finish gets
    no fix round: dispatch the review again. The failed review still counts
    toward `maxRounds`: it ended `TDD_GATE: FAIL`, so the next dispatch is the

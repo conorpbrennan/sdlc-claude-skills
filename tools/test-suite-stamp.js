@@ -141,6 +141,62 @@ test('check after a green run, by what changed since', () => {
     }
 });
 
+test('an index flag or a sparse checkout does not hide an edit from check', () => {
+    const flag = (name) => (r) => r.git('update-index', `--${name}`, 'app.py');
+    const edit = (rel) => (r) => write(r, rel, 'x = 2222\n');
+    const both = (a, b) => (r) => { a(r); b(r); };
+    const sparse = (...extra) => (r) => {
+        for (const rel of ['in/a.py', 'out/b.py']) write(r, rel, 'x = 1\n');
+        r.git('add', '-A');
+        r.git('sparse-checkout', 'set', ...extra, 'in');
+        assert.strictEqual(read(r, 'out/b.py'), null);
+    };
+    // The index entries with their flags, as stored.
+    const entries = (r) => r.git('-c', 'core.sparseCheckout=false', 'ls-files', '-v').toString();
+    // [name, before the run, after the run, check's exit]
+    const rows = [
+        ['assume-unchanged file edited', () => {}, both(flag('assume-unchanged'), edit('app.py')), 1],
+        ['skip-worktree file edited', () => {}, both(flag('skip-worktree'), edit('app.py')), 1],
+        ['flagged before the run, then edited', flag('assume-unchanged'), edit('app.py'), 1],
+        ['flags set, nothing edited', () => {}, both(flag('assume-unchanged'), flag('skip-worktree')), 0],
+        ['sparse checkout, nothing edited', sparse(), () => {}, 0],
+        ['sparse checkout, file outside the cone written', sparse(), edit('out/b.py'), 1],
+        ['sparse index, nothing edited', sparse('--sparse-index'), () => {}, 0],
+        ['sparse index, file outside the cone written', sparse('--sparse-index'), edit('out/b.py'), 1],
+    ];
+    for (const [name, before, change, expected] of rows) {
+        const repo = makeRepo();
+        before(repo);
+        assert.strictEqual(suite(repo, 'run', CMD).status, 0, name);
+        change(repo);
+        const live = entries(repo);
+        assert.strictEqual(suite(repo, 'check', CMD).status, expected, name);
+        assert.strictEqual(entries(repo), live, `${name}: the live index`);
+    }
+});
+
+test('an exit 2 says the suite was not run only when it was not started', () => {
+    const file = (r, command) => ['run', '--cmd-file', commandFile(r, command)];
+    // The stamp file turned into a directory, so saving the result fails.
+    const spoil = 'rm .git/.claude-suite-stamps.json && mkdir -p .git/.claude-suite-stamps.json/x';
+    // [name, the arguments, extra environment, whether the message says not run]
+    const rows = [
+        ['lock directory cannot be made', (r) => file(r, CMD), (r) => ({ SDLC_SUITE_LOCK_DIR: `${r.lock}/no/lock` }), true],
+        ['command of two lines', (r) => file(r, 'true\ntrue'), () => ({}), true],
+        ['no command file', () => ['run', '--cmd-file', 'absent'], () => ({}), true],
+        ['bad usage', () => ['run'], () => ({}), true],
+        ['not a repository', (r) => file(r, CMD), () => ({ GIT_DIR: '/nonexistent' }), true],
+        ['failure after the suite', (r) => file(r, spoil), () => ({}), false],
+    ];
+    for (const [name, args, env, notRun] of rows) {
+        const repo = makeRepo();
+        const r = tool(repo, args(repo), env(repo));
+        assert.strictEqual(r.status, 2, `${name}: ${r.stderr}`);
+        assert.match(r.stderr, /^suite-stamp: /m, name);
+        assert.strictEqual(/The suite was not run\./.test(r.stderr), notRun, `${name}: ${r.stderr}`);
+    }
+});
+
 test('a red, killed or tree-changing run is not reusable and drops an earlier stamp', () => {
     const red = { status: 1, signal: null };
     // [name, command, the run's result, whether a green run of it comes first]

@@ -465,7 +465,12 @@ the first two safe.
 **When an overlapped review fails.** The reviewer does not make the fix; it
 cannot (§10). A fresh implementer sub-agent is dispatched into the reviewer's
 worktree with the step, the original report and the findings (§21.3), fixes
-it there and re-runs the step's whole GATE in that worktree. The fix is then
+it there and re-runs the step's whole GATE in that worktree. A plain diff leaves
+out new files, and they are lost with the worktree. So first, in that worktree,
+list them (`git status --porcelain --untracked-files=all`), mark the fix's own
+with `git add -N -- <paths>`, and check `git diff --binary --name-only` against
+the fix report's FILES field. A file the report names and the list lacks (an
+ignored one, say) stops the export. The fix is then
 exported with `git diff --binary` there and applied to the main tree twice:
 `git apply --cached <patch>` for the index and `git apply <patch>` for the
 working tree. It conflicts only if the next implementer edited the same
@@ -530,7 +535,7 @@ while someone works that out is cheap; one per step is not.
 **Rule.** Use the marker command the hook's block message prints, verbatim,
 with the fourth line naming the reviewer agent and round. Never compose the
 hash by hand. Run it on a review PASS only after the staged-hash compare of
-§18.2 step 5. Record every review round through the timing-log CLI, with the
+SKILL.md section 2, step 5. Record every review round through the timing-log CLI, with the
 step id as a key on the record (`step=<id>`), so a round can be joined to the
 step and the commit afterwards: agent, round and verdict alone do not say
 what was reviewed.
@@ -1325,7 +1330,12 @@ Rules for you specifically:
 - Full suite: `node <suite-stamp> run --cmd-file <file>`, only if your GATE
   names it (§16, "Running the full suite"). Run it as a background command;
   it may wait for another run. Wait for it to finish before you end your turn.
-  Exit 2 with `gave up` means the suite did not run, not a red gate.
+  If the suite is still running after 6 wait calls of about 9 minutes, it did
+  not finish: not a pass and not a red gate. Report it as did not finish. This
+  is the one exception to waiting: end your turn, and say in the report that the
+  suite may still be running and holding the host lock.
+  Exit 2 with a `suite-stamp:` line that says the suite was not run means it did
+  not run, not a red gate.
 - Tests follow `agents/code-reviewer.md` 2.2-2.7; at most eight functions;
   a case is a row.
 - Test-writing rules (Sonar S5778, S9073, S9002, S8993, S8999):
@@ -1386,8 +1396,11 @@ foreground calls of
 calls, it did not finish: not a pass and not a red gate. Report it as did not
 finish. This is the one exception to "do not end your turn while it runs": end
 it, and say in the report that the suite may still be running and holding the
-host lock. Exit 2 with `gave up` means the suite did not run: report that the same
-way. In either case end with `TDD_GATE: FAIL` and name that as the reason.
+host lock. Exit 2 with a `suite-stamp:` line that says the suite was not run means
+it did not run: report that the same way. In either case end with `TDD_GATE: FAIL`
+and name that as the reason.
+Waiting for the suite lock and running the full suite count toward neither your
+minutes nor your probe commands.
 
 SNAPSHOT CLI: <absolute path of review-snapshot-cli.js, in the folder the
 block message names>. Run it for your snapshot check.

@@ -80,8 +80,8 @@ None.
    command (it waits while another run on the host holds the lock, and wait plus
    run can pass the 10 minute foreground limit), run the full suite no other
    way, wait for it to finish before ending the turn, and report a failing
-   suite as `VERIFY_GATE: FAIL`. Exit 2 with `gave up` means the suite did not
-   run: report that reason in SUMMARY and end with `VERIFY_GATE: FAIL`. If it prints `SLOW:`, say so in
+   suite as `VERIFY_GATE: FAIL`. Exit 2 with a `suite-stamp:` line that says the
+   suite was not run means it did not run: report that reason in SUMMARY and end with `VERIFY_GATE: FAIL`. If it prints `SLOW:`, say so in
    SUMMARY; it does not fail the run. The per-commit hygiene gate runs only the
    tests that match the staged modules (hygiene pytest cost 436 min/week on
    19 Oct 2026, 22 min per commit in one large worktree), so this is where

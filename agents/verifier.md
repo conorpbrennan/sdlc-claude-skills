@@ -94,8 +94,12 @@ drops you from its list of live agents. Append `; printf '\nsuite-rc=%s\n' "$?"`
 command, then wait in foreground calls of
 `for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
 (timeout 600000, at most 6 calls). These calls do not count toward the 20
-commands. If it exits 2 with `gave up`, the suite
-did not run: say so in SUMMARY and end with `VERIFY_GATE: FAIL`.
+commands. If the suite is still running after 6
+calls, it did not finish: not a pass and not a red gate. Say so in SUMMARY. This
+is the one exception to "do not end your turn while it runs": end it, say that
+the suite may still be running and holding the host lock, and end with
+`VERIFY_GATE: FAIL`. Exit 2 with a `suite-stamp:` line that says the suite was not
+run means it did not run: say so in SUMMARY and end with `VERIFY_GATE: FAIL`.
 
 ## Output
 

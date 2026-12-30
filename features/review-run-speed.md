@@ -53,6 +53,15 @@
 
 ## History
 
+- 2026-12-30 `f8ed33c` — review: add the staged-hash compare to the session instructions
+  - .claude-plugin/plugin.json
+  - README.md
+  - agents/implementer.md
+  - instructions/claude-md-snippet.md
+  - skills/plan-spec/SKILL.md
+  - skills/plan-spec/reference.md
+  - src/test-plugin-layout.js
+
 - 2026-12-30 `aa6d222` — review: bring README and run instructions up to date
   - .claude-plugin/plugin.json
   - README.md

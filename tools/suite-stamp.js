@@ -9,7 +9,8 @@
 //     it starts and again when it ends red, so a red or killed run leaves none.
 //     Only one run per host runs its suite at a time (src/hooks/lib/suite-lock.js);
 //     the others wait, and exit 2 without running after SDLC_SUITE_LOCK_WAIT
-//     seconds (default 1800).
+//     seconds (default 1800). Every exit 2 from an error met before the suite
+//     started says "The suite was not run."
 //     Not covered: runs that do not share the lock (another SDLC_SUITE_LOCK_DIR, a
 //     run started inside a suite, or the limits in suite-lock.js) can overlap. Then
 //     a green run that ends after a red one still stamps, as does one that ended
@@ -25,7 +26,8 @@
 // The tree is every tracked and untracked, non-ignored file. Feature records, the
 // plan run's tracker and reports (run/tracker.md, run/reports/*.md) and coverage
 // output are left out. Ignored files, the environment and databases are not
-// covered, so a stamp expires after an hour. With uncommitted work in a submodule
+// covered, so a stamp expires after an hour. Assume-unchanged and skip-worktree
+// files that are there are hashed as they are on disk. With uncommitted work in a submodule
 // nothing is stamped or reused: the tree id cannot see it.
 'use strict';
 
@@ -48,16 +50,23 @@ const LEFT_OUT = [
     ':(glob)**/coverage.xml', ':(glob)**/.coverage', ':(glob)**/.coverage.*',
 ];
 const USAGE = 'usage: suite-stamp.js run|check --cmd-file <file>';
+// Room for one line per tracked file.
+const GIT_OUTPUT_LIMIT = 256 * 1024 * 1024;
+// `add` leaves paths outside a sparse checkout alone, even when they are there.
+const SPARSE_OFF = ['-c', 'core.sparseCheckout=false'];
+const NOT_RUN = 'The suite was not run.';
 const DIRTY_SUBMODULE = 'a submodule has uncommitted work';
 const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 
 // Args:
 //   args: git arguments.
 //   env: extra environment variables.
+//   input: git's stdin, or none.
 // Returns: git's stdout, trimmed. Throws when git fails.
-function git(args, env) {
+function git(args, env, input) {
     return execFileSync('git', args, {
-        encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env },
+        input, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env },
+        maxBuffer: GIT_OUTPUT_LIMIT,
     }).trim();
 }
 
@@ -78,6 +87,35 @@ function copyIndex(from, to) {
     fs.utimesSync(to, atime, mtime);
 }
 
+// Returns: true when something is at the path, a dangling link included.
+function present(file) {
+    try {
+        fs.lstatSync(file);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+// Clears the index flags that make `add` pass over an edited file:
+// assume-unchanged, and skip-worktree where the file is there. A skip-worktree
+// file that is absent, as in a sparse checkout, keeps its flag and its entry.
+// Args:
+//   top: the working tree.
+//   env: names the scratch index. Never call this on the live one.
+function clearIndexFlags(top, env) {
+    const at = ['-C', top, ...SPARSE_OFF];
+    // "<tag> <path>": a lower-case tag is assume-unchanged, S or s skip-worktree.
+    const entries = git([...at, 'ls-files', '-v', '-z'], env).split('\0').filter(Boolean)
+        .map((entry) => ({ tag: entry[0], file: entry.slice(2) }));
+    const clear = (flag, wanted) => {
+        const files = entries.filter(wanted).map(({ file }) => `${file}\0`).join('');
+        if (files) git([...at, 'update-index', flag, '-z', '--stdin'], env, files);
+    };
+    clear('--no-assume-unchanged', ({ tag }) => tag !== tag.toUpperCase());
+    clear('--no-skip-worktree', ({ tag, file }) => tag.toUpperCase() === 'S' && present(path.join(top, file)));
+}
+
 // Hashes the working tree through a scratch index, so the real one is not touched.
 // Args:
 //   repo: the locate() result.
@@ -88,8 +126,9 @@ function treeId(repo) {
     try {
         const index = path.join(repo.gitDir, 'index');
         if (fs.existsSync(index)) copyIndex(index, env.GIT_INDEX_FILE);
-        git(['-C', repo.top, 'add', '-A'], env);
-        git(['-C', repo.top, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...LEFT_OUT], env);
+        clearIndexFlags(repo.top, env);
+        git(['-C', repo.top, ...SPARSE_OFF, 'add', '-A'], env);
+        git(['-C', repo.top, ...SPARSE_OFF, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...LEFT_OUT], env);
         return git(['-C', repo.top, 'write-tree'], env);
     } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
@@ -260,13 +299,15 @@ function runSuite(command, lock) {
 //   repo: the locate() result.
 //   command: the shell command.
 //   lock: the suite-lock acquire() result.
+//   progress: started is set once the suite is about to run.
 // Returns: the command's exit status.
-async function runStamped(repo, command, lock) {
+async function runStamped(repo, command, lock, progress) {
     const before = treeId(repo);
     const coverageBefore = coverageMtime();
     const start = Date.now();
     const key = stampKey(repo, command);
     saveStamp(repo, key, null);
+    progress.started = true;
     const status = await runSuite(command, lock);
     const seconds = Math.round((Date.now() - start) / 1000);
     if (seconds >= slowLimit()) {
@@ -286,11 +327,12 @@ async function runStamped(repo, command, lock) {
 // Args:
 //   repo: the locate() result.
 //   command: the shell command.
+//   progress: as for runStamped().
 // Returns: the command's exit status.
-async function run(repo, command) {
+async function run(repo, command, progress) {
     const lock = await suiteLock.acquire();
     try {
-        return await runStamped(repo, command, lock);
+        return await runStamped(repo, command, lock, progress);
     } finally {
         lock.release();
     }
@@ -338,16 +380,19 @@ function commandFrom(rest) {
 async function main(argv) {
     const [mode, ...rest] = argv;
     const action = { run, check }[mode];
+    const progress = { started: false };
+    // Says why on stderr, and that the suite was not run when it was not.
+    const fail = (why) => {
+        const unsaid = mode !== 'check' && !progress.started && !why.includes(NOT_RUN);
+        process.stderr.write(`suite-stamp: ${why}${unsaid ? `. ${NOT_RUN}` : ''}\n`);
+        return 2;
+    };
     try {
         const command = action ? commandFrom(rest) : null;
-        if (!command) {
-            process.stderr.write(USAGE + '\n');
-            return 2;
-        }
-        return await action(locate(), command);
+        if (!command) return fail(USAGE);
+        return await action(locate(), command, progress);
     } catch (e) {
-        process.stderr.write(`suite-stamp: ${String(e.message).split('\n')[0]}\n`);
-        return 2;
+        return fail(String(e.message).split('\n')[0]);
     }
 }
 
