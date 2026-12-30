@@ -585,6 +585,12 @@ const DYNAMIC_WORD_RE = /[$`]/;
 // Any word or opaque text that names git at all.
 const GIT_WORD_RE = /\bgit(\.exe)?\b/i;
 
+// The two reasons for a name the shell only computes at run time. blockMessage
+// tells them apart from the rest: splitting the command does not fix them.
+const COMPUTED_COMMAND_REASON = 'a command name is computed at run time (variable or substitution), so the hook cannot tell whether it stages or commits';
+const COMPUTED_SUBCOMMAND_REASON = 'the git subcommand is computed at run time (variable or substitution), so the hook cannot tell whether it stages or commits';
+const COMPUTED_NAME_REASONS = new Set([COMPUTED_COMMAND_REASON, COMPUTED_SUBCOMMAND_REASON]);
+
 // Opaque text is a shell fragment. Drop the quoting it may carry so that
 // `bash -c "git com''mit"` still reads as a commit.
 function looksLikeCommitText(text) {
@@ -646,12 +652,12 @@ function classifyCommitCommand(command, opts) {
             cds.push({ ...cd, seg: segIndex });
         }
         if (DYNAMIC_WORD_RE.test(cw) && !dynamicReason) {
-            dynamicReason = 'a command name is computed at run time (variable or substitution), so the hook cannot tell whether it stages or commits';
+            dynamicReason = COMPUTED_COMMAND_REASON;
         }
         const parsed = parseGitSegment(seg.words);
         if (!parsed) continue;
         if (DYNAMIC_WORD_RE.test(parsed.sub)) {
-            if (!dynamicReason) dynamicReason = 'the git subcommand is computed at run time (variable or substitution), so the hook cannot tell whether it stages or commits';
+            if (!dynamicReason) dynamicReason = COMPUTED_SUBCOMMAND_REASON;
             continue;
         }
         if (parsed.definesAlias && !aliasReason) {
@@ -822,9 +828,14 @@ function indexUnreliableReason(command) {
 }
 
 function blockMessage(reason) {
-    return 'PRE_COMMIT_GATE: ' + reason + '. Stage in one command, then run `git commit` ' +
-        'on its own in a separate command so the pre-commit gates can inspect exactly ' +
-        'what will be committed. If this command only writes text that quotes such a ' +
+    const fix = COMPUTED_NAME_REASONS.has(reason)
+        ? 'Write the program name and git subcommand out literally (for example `/abs/path/python`, ' +
+          'not `$PY`; `git add`, not `git $c`). If the command makes no commit, that is the whole fix. ' +
+          'If it also commits, run `git commit` on its own in a separate command. '
+        : 'Stage in one command, then run `git commit` on its own in a separate command ' +
+          'so the pre-commit gates can inspect exactly what will be committed. ';
+    return 'PRE_COMMIT_GATE: ' + reason + '. ' + fix +
+        'If this command only writes text that quotes such a ' +
         'command (documentation, a fixture, a heredoc), the classifier cannot tell ' +
         'prose from a command: write that file with a file tool instead of the shell.';
 }

@@ -10,7 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { execFileSync } = require('child_process');
-const { indexUnreliableReason, classifyCommitCommand, directoryChangeReason, splitSegments } = require(path.join(__dirname, 'lib', 'commit-command.js'));
+const { indexUnreliableReason, classifyCommitCommand, directoryChangeReason, splitSegments, blockMessage } = require(path.join(__dirname, 'lib', 'commit-command.js'));
 
 let passed = 0;
 let failed = 0;
@@ -190,6 +190,33 @@ allows('dynamic command with no git anywhere', '$EDITOR notes.txt');
 allows('dynamic argument to git commit', 'git commit -m "$msg"');
 allows('dynamic cd before commit', 'cd "$DIR" && git commit -m y');
 ok('dynamic command without git is not-a-commit', classifyCommitCommand('for f in *; do $CMD "$f"; done').kind === 'not-a-commit');
+
+console.log('\n[UNIT] a computed program name gets its own fix in the block message');
+{
+    const kind = cmd => classifyCommitCommand(cmd, { resolveAlias: () => '' }).kind;
+    ok('$PY beside git status is unreliable', kind('$PY -m pytest; git status') === 'unreliable');
+    ok('the literal path is not a commit', kind('/x/bin/python -m pytest; git status') === 'not-a-commit');
+    const message = cmd => blockMessage(classifyCommitCommand(cmd, { resolveAlias: () => '' }).reason);
+    for (const cmd of ['$PY -m pytest; git status', 'git $c -m y']) {
+        const m = message(cmd);
+        ok(cmd + ': message says to write it literally', m.includes('literally'), m);
+        ok(cmd + ': message drops the staging advice', !m.includes('Stage in one command'), m);
+        ok(cmd + ': message keeps the quoted-text advice', m.includes('write that file with a file tool'), m);
+    }
+    const sub = message('git $c -m y');
+    ok('git $c -m y: advice names the git subcommand', sub.includes('program name and git subcommand out literally') && sub.includes('`git add`, not `git $c`'), sub);
+    const mixed = message('$G add x && git commit -m y');
+    ok('$G add x && git commit: advice says to commit separately', mixed.includes('If it also commits, run `git commit` on its own in a separate command.'), mixed);
+    ok('$G add x && git commit: keeps the no-commit sentence', mixed.includes('If the command makes no commit, that is the whole fix.'), mixed);
+    const staged = message('git add x && git commit -m y');
+    ok('the staging message is unchanged', staged ===
+        'PRE_COMMIT_GATE: `git add` runs in the same command as `git commit`, so the index the hook ' +
+        'inspected is not what will be committed. Stage in one command, then run `git commit` ' +
+        'on its own in a separate command so the pre-commit gates can inspect exactly ' +
+        'what will be committed. If this command only writes text that quotes such a ' +
+        'command (documentation, a fixture, a heredoc), the classifier cannot tell ' +
+        'prose from a command: write that file with a file tool instead of the shell.', staged);
+}
 
 console.log('\n[UNIT] robustness');
 ok('empty command', classifyCommitCommand('').kind === 'not-a-commit');
