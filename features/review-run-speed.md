@@ -17,9 +17,16 @@
 ## Files involved
 
 - .claude-plugin/plugin.json
+- agents/implementer.md
+- commands/orchestrate.md
+- skills/plan-spec/reference.md
 - src/hooks/lib/commit-command.js
 - src/hooks/test-commit-command.js
+- src/test-implementer-brief-rules.js
 
 ## History
 
-<!-- populated on commit -->
+- 2026-12-30 `4d13209` — commit gate: say to write a computed program name literally
+  - .claude-plugin/plugin.json
+  - src/hooks/lib/commit-command.js
+  - src/hooks/test-commit-command.js

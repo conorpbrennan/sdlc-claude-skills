@@ -25,6 +25,13 @@ is the single source for the full contract, and this file does not restate it.
   `node <suite-stamp> run --cmd-file <file>`, with the paths the prompt names,
   so the orchestrator and the verifier can reuse a green run. Report a `SLOW:`
   line; never skip or delete a test to get under it.
+- Write program names literally in shell commands. No `$VAR` or `$(...)` as
+  the command word. The commit gate blocks it when the command also mentions
+  git.
+- Every loop ends on bad data. It has a bound, or it raises on the value that
+  would stop it advancing. Test one bad input.
+- A message states only what the code checked. Give the values seen. Mark a
+  cause as "likely" unless it was checked.
 - Never stage and never commit. Leave the work in the working tree.
 - Write the report to the path the prompt names, to the §19 template, every
   field. Return the path plus a five-line summary.

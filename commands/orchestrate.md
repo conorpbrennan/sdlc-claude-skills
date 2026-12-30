@@ -47,3 +47,11 @@ prompt is submitted. This command only reports. Do not edit any state file.
 - If a read is unavoidable, use Grep or Read with a line range. Do not
   `cat` or `sed` whole files. A handoff, plan or tracker is read once, by
   range, not re-sliced every turn.
+- Put these three rules in every implementer brief, with or without a plan:
+  - Write program names literally in shell commands. No `$VAR` or `$(...)` as
+    the command word. The commit gate blocks it when the command also mentions
+    git.
+  - Every loop ends on bad data. It has a bound, or it raises on the value
+    that would stop it advancing. Test one bad input.
+  - A message states only what the code checked. Give the values seen. Mark a
+    cause as "likely" unless it was checked.

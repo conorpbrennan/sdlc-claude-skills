@@ -1306,6 +1306,13 @@ Rules for you specifically:
 - Write files with the file tool, not a heredoc, and keep `$(` out of any
   command that also names a commit: this harness's gates read your Bash
   commands and refuse those shapes (§20.2).
+- Write program names literally in shell commands. No `$VAR` or `$(...)` as
+  the command word. The commit gate blocks it when the command also mentions
+  git.
+- Every loop ends on bad data. It has a bound, or it raises on the value that
+  would stop it advancing. Test one bad input.
+- A message states only what the code checked. Give the values seen. Mark a
+  cause as "likely" unless it was checked.
 - Your working directory resets between commands. Every command outside the
   repository root carries its own `cd`.
 - Run the named TESTS FIRST test once, red, before the implementation
