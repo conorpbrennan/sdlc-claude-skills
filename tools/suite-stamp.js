@@ -52,8 +52,10 @@ const LEFT_OUT = [
 const USAGE = 'usage: suite-stamp.js run|check --cmd-file <file>';
 // Room for one line per tracked file.
 const GIT_OUTPUT_LIMIT = 256 * 1024 * 1024;
-// `add` leaves paths outside a sparse checkout alone, even when they are there.
-const SPARSE_OFF = ['-c', 'core.sparseCheckout=false'];
+// For every git call on the scratch index. `add` leaves paths outside a sparse
+// checkout alone, even when they are there. A split scratch index would write
+// shared index files into the git dir, and could expire the live index's one.
+const SCRATCH_CONFIG = ['-c', 'core.sparseCheckout=false', '-c', 'core.splitIndex=false'];
 const NOT_RUN = 'The suite was not run.';
 const DIRTY_SUBMODULE = 'a submodule has uncommitted work';
 const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'];
@@ -62,10 +64,11 @@ const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 //   args: git arguments.
 //   env: extra environment variables.
 //   input: git's stdin, or none.
+//   encoding: of stdin and stdout.
 // Returns: git's stdout, trimmed. Throws when git fails.
-function git(args, env, input) {
+function git(args, env, input, encoding = 'utf-8') {
     return execFileSync('git', args, {
-        input, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env },
+        input, encoding, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env },
         maxBuffer: GIT_OUTPUT_LIMIT,
     }).trim();
 }
@@ -104,16 +107,18 @@ function present(file) {
 //   top: the working tree.
 //   env: names the scratch index. Never call this on the live one.
 function clearIndexFlags(top, env) {
-    const at = ['-C', top, ...SPARSE_OFF];
+    const at = ['-C', top, ...SCRATCH_CONFIG];
     // "<tag> <path>": a lower-case tag is assume-unchanged, S or s skip-worktree.
-    const entries = git([...at, 'ls-files', '-v', '-z'], env).split('\0').filter(Boolean)
+    // latin1 keeps each byte of a path, which need not be UTF-8.
+    const entries = git([...at, 'ls-files', '-v', '-z'], env, undefined, 'latin1').split('\0').filter(Boolean)
         .map((entry) => ({ tag: entry[0], file: entry.slice(2) }));
     const clear = (flag, wanted) => {
         const files = entries.filter(wanted).map(({ file }) => `${file}\0`).join('');
-        if (files) git([...at, 'update-index', flag, '-z', '--stdin'], env, files);
+        if (files) git([...at, 'update-index', flag, '-z', '--stdin'], env, Buffer.from(files, 'latin1'));
     };
     clear('--no-assume-unchanged', ({ tag }) => tag !== tag.toUpperCase());
-    clear('--no-skip-worktree', ({ tag, file }) => tag.toUpperCase() === 'S' && present(path.join(top, file)));
+    clear('--no-skip-worktree', ({ tag, file }) => tag.toUpperCase() === 'S'
+        && present(Buffer.concat([Buffer.from(`${top}/`), Buffer.from(file, 'latin1')])));
 }
 
 // Hashes the working tree through a scratch index, so the real one is not touched.
@@ -127,9 +132,9 @@ function treeId(repo) {
         const index = path.join(repo.gitDir, 'index');
         if (fs.existsSync(index)) copyIndex(index, env.GIT_INDEX_FILE);
         clearIndexFlags(repo.top, env);
-        git(['-C', repo.top, ...SPARSE_OFF, 'add', '-A'], env);
-        git(['-C', repo.top, ...SPARSE_OFF, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...LEFT_OUT], env);
-        return git(['-C', repo.top, 'write-tree'], env);
+        git(['-C', repo.top, ...SCRATCH_CONFIG, 'add', '-A'], env);
+        git(['-C', repo.top, ...SCRATCH_CONFIG, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...LEFT_OUT], env);
+        return git(['-C', repo.top, ...SCRATCH_CONFIG, 'write-tree'], env);
     } finally {
         fs.rmSync(scratch, { recursive: true, force: true });
     }

@@ -53,6 +53,18 @@
 
 ## History
 
+- 2026-12-30 `70e0abd` — review: fix round 2 branch review findings
+  - .claude-plugin/plugin.json
+  - README.md
+  - agents/implementer.md
+  - agents/verifier.md
+  - commands/verify.md
+  - skills/plan-spec/SKILL.md
+  - skills/plan-spec/reference.md
+  - src/test-plugin-layout.js
+  - tools/suite-stamp.js
+  - tools/test-suite-stamp.js
+
 - 2026-12-30 `f8ed33c` — review: add the staged-hash compare to the session instructions
   - .claude-plugin/plugin.json
   - README.md

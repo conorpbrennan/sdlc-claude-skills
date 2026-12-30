@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { execFileSync, spawn, spawnSync } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -151,8 +152,30 @@ test('an index flag or a sparse checkout does not hide an edit from check', () =
         r.git('sparse-checkout', 'set', ...extra, 'in');
         assert.strictEqual(read(r, 'out/b.py'), null);
     };
-    // The index entries with their flags, as stored.
-    const entries = (r) => r.git('-c', 'core.sparseCheckout=false', 'ls-files', '-v').toString();
+    // A name that is not UTF-8, committed and flagged; it must reach git byte for byte.
+    const odd = Buffer.from('caf\xe9.py', 'latin1');
+    const oddPath = (r) => Buffer.concat([Buffer.from(`${r.dir}/`), odd]);
+    const oddFlag = (name) => (r) => {
+        fs.writeFileSync(oddPath(r), 'x = 1\n');
+        r.git('add', '-A');
+        r.git('commit', '-q', '-m', 'odd');
+        execFileSync('git', ['update-index', `--${name}`, '-z', '--stdin'],
+            { cwd: r.dir, input: Buffer.concat([odd, Buffer.from([0])]) });
+    };
+    const oddEdit = (r) => fs.writeFileSync(oddPath(r), 'x = 2222\n');
+    // A split index whose shared part git may expire as soon as it writes another.
+    const split = (r) => {
+        r.git('config', 'core.splitIndex', 'true');
+        r.git('config', 'splitIndex.sharedIndexExpire', 'now');
+        r.git('update-index', '--split-index');
+    };
+    const hash = (file) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+    // The index entries with their flags, and the bytes of the index files.
+    const liveIndex = (r) => [
+        r.git('-c', 'core.sparseCheckout=false', 'ls-files', '-v').toString(),
+        ...fs.readdirSync(path.join(r.dir, '.git')).filter((f) => f === 'index' || f.startsWith('sharedindex.'))
+            .sort().map((f) => `${f} ${hash(path.join(r.dir, '.git', f))}`),
+    ];
     // [name, before the run, after the run, check's exit]
     const rows = [
         ['assume-unchanged file edited', () => {}, both(flag('assume-unchanged'), edit('app.py')), 1],
@@ -163,15 +186,23 @@ test('an index flag or a sparse checkout does not hide an edit from check', () =
         ['sparse checkout, file outside the cone written', sparse(), edit('out/b.py'), 1],
         ['sparse index, nothing edited', sparse('--sparse-index'), () => {}, 0],
         ['sparse index, file outside the cone written', sparse('--sparse-index'), edit('out/b.py'), 1],
+        ['split index, file added', split, edit('new.py'), 1],
+        // Only Linux file systems are sure to take such a name.
+        ...(process.platform === 'linux' ? [
+            ['non-UTF-8 name, assume-unchanged, edited', oddFlag('assume-unchanged'), oddEdit, 1],
+            ['non-UTF-8 name, skip-worktree, edited', oddFlag('skip-worktree'), oddEdit, 1],
+        ] : []),
     ];
     for (const [name, before, change, expected] of rows) {
         const repo = makeRepo();
         before(repo);
+        const unrun = liveIndex(repo);
         assert.strictEqual(suite(repo, 'run', CMD).status, 0, name);
+        assert.deepStrictEqual(liveIndex(repo), unrun, `${name}: the live index after run`);
         change(repo);
-        const live = entries(repo);
+        const live = liveIndex(repo);
         assert.strictEqual(suite(repo, 'check', CMD).status, expected, name);
-        assert.strictEqual(entries(repo), live, `${name}: the live index`);
+        assert.deepStrictEqual(liveIndex(repo), live, `${name}: the live index after check`);
     }
 });
 
@@ -250,17 +281,29 @@ test('a run that ends red drops the stamp an overlapping green run wrote', async
 // Git re-reads a same-size file only while its mtime is not older than the
 // index's, so the scratch index has to keep the real index's mtime.
 test('a same-size edit in the same second as the index write is seen', () => {
-    const repo = makeRepo();
     const when = new Date('2026-01-01T00:00:00Z');
-    const app = path.join(repo.dir, 'app.py');
-    repo.git('config', 'core.trustctime', 'false');
-    fs.utimesSync(app, when, when);
-    repo.git('add', 'app.py');
-    fs.utimesSync(path.join(repo.dir, '.git', 'index'), when, when);
-    assert.strictEqual(suite(repo, 'run', CMD).status, 0);
-    write(repo, 'app.py', 'x = 9\n');
-    fs.utimesSync(app, when, when);
-    assert.strictEqual(suite(repo, 'check', CMD).status, 1);
+    // A flag to clear makes the scratch index be rewritten before `add`.
+    // [name, flag, the file it is set on]
+    const rows = [
+        ['no flag'],
+        ['another file assume-unchanged', 'assume-unchanged', 'other.py'],
+        ['another file skip-worktree', 'skip-worktree', 'other.py'],
+        ['the edited file assume-unchanged', 'assume-unchanged', 'app.py'],
+    ];
+    for (const [name, flag, flagged] of rows) {
+        const repo = makeRepo();
+        const app = path.join(repo.dir, 'app.py');
+        repo.git('config', 'core.trustctime', 'false');
+        write(repo, 'other.py', 'y = 1\n');
+        fs.utimesSync(app, when, when);
+        repo.git('add', 'app.py', 'other.py');
+        if (flag) repo.git('update-index', `--${flag}`, flagged);
+        fs.utimesSync(path.join(repo.dir, '.git', 'index'), when, when);
+        assert.strictEqual(suite(repo, 'run', CMD).status, 0, name);
+        write(repo, 'app.py', 'x = 9\n');
+        fs.utimesSync(app, when, when);
+        assert.strictEqual(suite(repo, 'check', CMD).status, 1, name);
+    }
 });
 
 test('submodules that cannot be checked, or hold uncommitted work, are not stamped', () => {
