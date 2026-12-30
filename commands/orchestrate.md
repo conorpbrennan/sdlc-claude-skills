@@ -37,6 +37,7 @@ prompt is submitted. This command only reports. Do not edit any state file.
   turns a large share of the rest.
 - The end-of-run `/sdlc:verify` runs the full test suite with coverage first,
   so expect it to be slow.
+- No edits to the tree under review until the reviewer's report is in.
 - Trust the implementer's report. It ends with the test command it ran, the
   pass/fail summary line and `git diff --stat`. Do not re-run the tests or
   shell-read the source to check them. Verification belongs to the reviewer

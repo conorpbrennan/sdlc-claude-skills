@@ -56,8 +56,8 @@ const EXPECTED_WIRING = {
                 ['command', 'pre-pr-branch-review.js', 15],
             ],
         },
-        { matcher: 'Agent', hooks: [['command', 'agent-tier-gate.js', 5]] },
-        { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [['command', 'orchestrator-mode.js', 5]] },
+        { matcher: 'Agent', hooks: [['command', 'agent-tier-gate.js', 5], ['command', 'review-guard.js', 5]] },
+        { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [['command', 'orchestrator-mode.js', 5], ['command', 'review-guard.js', 5]] },
     ],
     PostToolUse: [
         {
@@ -71,9 +71,16 @@ const EXPECTED_WIRING = {
         { matcher: 'Edit|Write|MultiEdit', hooks: [['command', 'post-edit-complexity.js', 10], ['command', 'post-edit-tdd-note.js', 5]] },
         { matcher: 'Read', hooks: [['command', 'read-trim.js', 10]] },
         { matcher: 'Agent|SendMessage|TaskStop', hooks: [['command', 'agent-ledger.js', 5]] },
+        { matcher: 'Agent|TaskStop', hooks: [['command', 'review-guard.js', 5]] },
+    ],
+    PostToolUseFailure: [
+        { matcher: 'Agent', hooks: [['command', 'review-guard.js', 5]] },
+    ],
+    SubagentStart: [
+        { matcher: null, hooks: [['command', 'review-guard.js', 5]] },
     ],
     SubagentStop: [
-        { matcher: null, hooks: [['command', 'agent-ledger.js', 5]] },
+        { matcher: null, hooks: [['command', 'agent-ledger.js', 5], ['command', 'review-guard.js', 5]] },
     ],
     Stop: [
         { matcher: null, hooks: [['command', 'rule-stop-hook.js', 5]] },

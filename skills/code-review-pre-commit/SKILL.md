@@ -79,6 +79,8 @@ timing log (`source=override`).
   and report format from that file, and an agent's working directory is
   the repository under review, so a relative path finds nothing outside
   this plugin's own source repo.
+- No edits to the tree under review until the report is in. The
+  `review-guard` hook denies them while the reviewer runs.
 </mode-selection>
 
 <scope>

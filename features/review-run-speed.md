@@ -23,16 +23,33 @@
 - agents/code-reviewer.md
 - agents/implementer.md
 - commands/orchestrate.md
+- hooks/hooks.json
 - skills/code-review-pre-commit/SKILL.md
 - skills/plan-spec/reference.md
 - src/hooks/lib/commit-command.js
+- src/hooks/lib/review-markers.js
+- src/hooks/lib/steps.js
+- src/hooks/review-guard.js
 - src/hooks/review-snapshot-cli.js
 - src/hooks/test-commit-command.js
+- src/hooks/test-review-guard.js
 - src/hooks/test-review-snapshot.js
+- src/hooks/test-steps.js
 - src/test-implementer-brief-rules.js
 - src/test-plugin-layout.js
 
 ## History
+
+- 2026-12-30 `fa2cdb4` — review: compare a staged-diff snapshot instead of the porcelain status
+  - .claude-plugin/plugin.json
+  - CLAUDE.md
+  - README.md
+  - agents/code-reviewer-deep.md
+  - agents/code-reviewer.md
+  - skills/code-review-pre-commit/SKILL.md
+  - src/hooks/review-snapshot-cli.js
+  - src/hooks/test-review-snapshot.js
+  - src/test-plugin-layout.js
 
 - 2026-12-30 `2613753` — implementer briefs: three rules for round-one faults
   - .claude-plugin/plugin.json
