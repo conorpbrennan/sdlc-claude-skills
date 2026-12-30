@@ -66,6 +66,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 | Plugin manifests and hook wiring | `.claude-plugin/`, `hooks/hooks.json` |
 | Legacy-install removal (`uninstall.sh`) | `src/unmerge-*.js`, `src/lib/`, `legacy/` |
 | Timing analyser | `tools/analyze-review-timing.py` |
+| Reviewer snapshot check (`staged=` / `reviewed=` hashes, run first and last by the reviewer and again before the marker) | `src/hooks/review-snapshot-cli.js`, `agents/code-reviewer.md` |
 | Review config resolver and CLI (`sdlc-review.json`) | `src/hooks/lib/review-config.js`, `src/hooks/review-config-cli.js`, `.claude/sdlc-review.json.example` |
 | `deferTestsOnlyReview` key (a tests-only commit waits for the review of the next commit; user file only, on by default) | `src/hooks/pre-commit-review.js`, `src/hooks/lib/review-config.js` |
 | `agent-tier-gate` hook (Opus dispatch needs a TIER reason; appends the context-budget block) | `src/hooks/agent-tier-gate.js`, `src/hooks/lib/context-budget.js` |

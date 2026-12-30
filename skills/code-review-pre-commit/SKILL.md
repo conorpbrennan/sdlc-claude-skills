@@ -64,6 +64,10 @@ timing log (`source=override`).
   sub-agent the repository path, the diff target (the staged diff unless
   files were named), the commit's stated intent in one paragraph, and,
   on a rerun, the previous round's open items with what changed.
+- Every reviewer also gets the absolute path of the snapshot CLI,
+  `<path from the block message>/review-snapshot-cli.js`, for its snapshot
+  check. On a manual run with no block message, resolve it as
+  `review-config-cli.js` is resolved in `<post-review>`.
 - A block message that contains the sentence "This commit declares a refactor (...)" anywhere in it:
   pass that line to the reviewer verbatim. The reviewer runs the refs it
   names on the staged tree and ends `TDD_GATE: FAIL` if any fails, or if the
@@ -109,7 +113,12 @@ block message and the timing log can say where a change stands.
 </rounds>
 
 <post-review>
-- `TDD_GATE: PASS` → run the `printf` command from the block message
+- `TDD_GATE: PASS` → first run
+  `node "<path from the block message>/review-snapshot-cli.js"` and compare
+  its `staged` hash with the report's `REVIEWED_STAGED` line. If they differ,
+  the report has no such line, or the command fails, do not write the marker:
+  show the user both values and rerun the review. Only when they are equal,
+  run the `printf` command from the block message
   verbatim, replacing `code-reviewer:round1` with the bare agent name
   (`code-reviewer` or `code-reviewer-deep`) and the round used. It
   recomputes both hashes at write time and writes the absolute marker

@@ -13,7 +13,7 @@ one-paragraph statement of the commit's intent.
 Everything not stated here is as in the everyday reviewer's definition,
 `code-reviewer.md`: the goal and its order (correct, tested, readable,
 optimized), the scope rule, the constraints (no working-tree or index
-changes, the git allowlist, the status-hash check first and last,
+changes, the git allowlist, the snapshot check first and last,
 mktemp-only probe files, the probe budget, oversized diffs, fixtures,
 tests-only diffs, the OUT OF SCOPE list), the §6 gate, the §1–§5 criteria
 in pillar order, and the report format. This file only changes how you

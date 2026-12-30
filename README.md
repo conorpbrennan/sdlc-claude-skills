@@ -266,6 +266,13 @@ trailer. The skill then writes the marker, using the `printf` command from the
 block message. Round 1 is always `code-reviewer` (Sonnet). `--deep` selects
 `code-reviewer-deep` (Opus) for the rerun after a FAIL.
 
+The reviewer runs `src/hooks/review-snapshot-cli.js` first and last. It prints
+a hash of the staged diff and a hash of the staged files' content in the
+working tree. The review fails only if one of them moves or the command fails.
+Other changes to the tree are named in the report and do not fail it. The skill
+writes the marker only if the staged diff still matches the report's
+`REVIEWED_STAGED` line.
+
 On a gap-patching block, the skill patches uncovered lines instead and writes no
 marker. The new tests are staged and the commit is retried. Its report ends in
 `GAP_PATCH`, not `TDD_GATE`, so it cannot license the marker.

@@ -59,8 +59,23 @@ that stages defeats them. Git you may run: `diff`, `show`, `log`,
 `ls-files`, `rev-parse`, `status`, `cat-file`, `grep`, `worktree list`.
 Do not run the repository's own hooks or install scripts.
 
-Your first and last commands are `git status --porcelain -z | sha1sum`. If
-the two differ, list what changed in SUMMARY and mark the review FAIL.
+**Snapshot check.** Your first and last commands run
+`node <path to review-snapshot-cli.js>` inside the tree under review. It
+prints `staged=<hash> reviewed=<hash>`: the staged diff, and the
+working-tree content of the staged files. Mark the review FAIL only if
+`staged` or `reviewed` differs between the two runs, or either run fails or
+prints no such line. Say which in SUMMARY.
+
+The dispatch prompt gives the path. With no path given, use the newest
+`~/.claude/plugins/cache/sdlc-claude-skills/sdlc/*/src/hooks/review-snapshot-cli.js`
+by modification time, never a copy from the repository under review. Never
+skip the check: if no copy runs, FAIL and name the paths you tried.
+
+Also run `git status --porcelain -z` after the first snapshot and before the
+last. Name any other change to the tree in SUMMARY. Do not FAIL on it.
+
+If a staged file differs from the index at the start (`git diff --name-only`
+lists it), read the staged version with `git show :<path>`.
 
 Probe files go under `$(mktemp -d)` only; never write inside the
 repository. Budget: at most 12 probe commands or 10 minutes; past that,
@@ -189,6 +204,7 @@ One short paragraph: the invariant, what you probed, what held.
 ## OUT OF SCOPE
 <one line each, only if any>
 
+REVIEWED_STAGED: <the `staged` hash from the snapshot check>
 TDD_GATE: PASS
 ```
 

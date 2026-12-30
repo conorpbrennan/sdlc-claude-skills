@@ -17,14 +17,29 @@
 ## Files involved
 
 - .claude-plugin/plugin.json
+- CLAUDE.md
+- README.md
+- agents/code-reviewer-deep.md
+- agents/code-reviewer.md
 - agents/implementer.md
 - commands/orchestrate.md
+- skills/code-review-pre-commit/SKILL.md
 - skills/plan-spec/reference.md
 - src/hooks/lib/commit-command.js
+- src/hooks/review-snapshot-cli.js
 - src/hooks/test-commit-command.js
+- src/hooks/test-review-snapshot.js
 - src/test-implementer-brief-rules.js
+- src/test-plugin-layout.js
 
 ## History
+
+- 2026-12-30 `2613753` — implementer briefs: three rules for round-one faults
+  - .claude-plugin/plugin.json
+  - agents/implementer.md
+  - commands/orchestrate.md
+  - skills/plan-spec/reference.md
+  - src/test-implementer-brief-rules.js
 
 - 2026-12-30 `4d13209` — commit gate: say to write a computed program name literally
   - .claude-plugin/plugin.json
