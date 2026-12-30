@@ -40,6 +40,20 @@
 
 ## History
 
+- 2026-12-30 `9943445` — review-guard: deny edits to a tree while it is under review
+  - .claude-plugin/plugin.json
+  - CLAUDE.md
+  - README.md
+  - commands/orchestrate.md
+  - hooks/hooks.json
+  - skills/code-review-pre-commit/SKILL.md
+  - src/hooks/lib/review-markers.js
+  - src/hooks/lib/steps.js
+  - src/hooks/review-guard.js
+  - src/hooks/test-review-guard.js
+  - src/hooks/test-steps.js
+  - src/test-plugin-layout.js
+
 - 2026-12-30 `fa2cdb4` — review: compare a staged-diff snapshot instead of the porcelain status
   - .claude-plugin/plugin.json
   - CLAUDE.md

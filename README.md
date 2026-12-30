@@ -437,7 +437,7 @@ after a `TDD_GATE: FAIL`, before the rerun.
 | `/sdlc:feature-new <slug> "<requirement>" ["<criterion>" ...]` | Seeds or updates `features/<slug>.md`, including its 2–5 `## Acceptance` criteria. |
 | `/sdlc:orchestrate on\|off\|status` | Switches orchestrator mode. In this mode the main session dispatches sub-agents and does not edit source. See [Model steering](#model-steering). |
 | `/sdlc:steps [on\|off <area\|step> [repo]]` | Lists every workflow step with its state and where that state comes from. Can also switch one area or step on or off. See [Turning steps off](#turning-steps-off). |
-| `/sdlc:handoff [slug]` | Writes a fixed-form handoff file in `tmp/`. Prints the line that resumes it in a fresh session. `/sdlc:handoff auto <session id>` writes it without asking anything; [Auto-handoff](#auto-handoff) runs it. In auto mode the session starts no new work: it finishes only what it already has running, and records later messages in the file. |
+| `/sdlc:handoff [slug]` | Writes a fixed-form handoff file in `tmp/`. Prints the line that resumes it in a fresh session. `/sdlc:handoff auto <session id>` writes it without asking anything; [Auto-handoff](#auto-handoff) runs it. In auto mode the session starts no new work and waits for nothing already running: it records running work and later messages in the file. |
 | `/sdlc:context_automation [true\|false]` | Shows or sets `contextAutomation`: whether [Auto-handoff](#auto-handoff) runs. Default `true`. |
 | `/sdlc:context-threshold [value]` | Shows or sets `contextThreshold`, the context size at which [Auto-handoff](#auto-handoff) acts. |
 | `/sdlc:log [session id]` | Shows the last 50 lines of `~/.claude/sdlc.log`. |
