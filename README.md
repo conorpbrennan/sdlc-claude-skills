@@ -201,7 +201,7 @@ undo those keys.
 | `hooks/auto-handoff.ts` | a hooks module named in `hooks/hooks.json` | hands off, clears and resumes past the context threshold (see [Auto-handoff](#auto-handoff)) |
 | `src/hooks/pre-pr-verify.js` | PreToolUse on `Bash` | the `gh pr create` gate, per repo |
 | `src/hooks/verify-preflight-cli.js` | run by `/sdlc:verify` first | `check` flags criteria that name a missing path or need a deploy or upload, and a dirty tree. `defer` moves criteria to `## Deferred` |
-| `tools/suite-stamp.js` | run by `/sdlc:verify` and plan runs | `run --cmd-file <file>` runs the one-line test command with `bash -e` and `pipefail` and stamps a green result against the working tree. A red or killed run leaves no stamp, but a green run of the same command that ends after a red one, or that ended while a later-killed run was going, still stamps. `check` reuses it while the tree and the command are unchanged, for one hour. A `coverage.xml` the green run wrote (created, or gave a new mtime) is copied into the git dir; `check` puts it back into the working tree if it was since changed or deleted. A `coverage.xml` the run did not write is never restored: `check` says `RUN` if it changed or was deleted. Ignored files, the environment, databases, `features/*.md`, `run/tracker.md`, `run/reports/*.md` and a `coverage.xml` outside the current directory are not covered. A dirty submodule is never reused. Join suites with `&&` only, with nothing after the list and no suite in the background. Prints `SLOW:` over 5 minutes (`SUITE_SLOW_SECONDS`). Only one `run` per machine runs its suite at a time: the others wait, and exit 2 without running after `SDLC_SUITE_LOCK_WAIT` seconds (default 1800). The lock is `/tmp/sdlc-suite.lock`, on Windows `%ProgramData%\sdlc-suite.lock`; `SDLC_SUITE_LOCK_DIR` overrides it. A raw test command and the hygiene checks do not take it |
+| `tools/suite-stamp.js` | run by `/sdlc:verify` and plan runs | `run --cmd-file <file>` runs the one-line test command with `bash -e` and `pipefail` and stamps a green result against the working tree. A red or killed run leaves no stamp. `check` reuses it while the tree and the command are unchanged, for one hour. A `coverage.xml` the green run wrote (created, or gave a new mtime) is copied into the git dir; `check` puts it back into the working tree if it was since changed or deleted. A `coverage.xml` the run did not write is never restored: `check` says `RUN` if it changed or was deleted. Ignored files, the environment, databases, `features/*.md`, `run/tracker.md`, `run/reports/*.md` and a `coverage.xml` outside the current directory are not covered. A dirty submodule is never reused. Join suites with `&&` only, with nothing after the list and no suite in the background. Prints `SLOW:` over 5 minutes (`SUITE_SLOW_SECONDS`). Only one `run` per machine runs its suite at a time: the others wait, and exit 2 without running after `SDLC_SUITE_LOCK_WAIT` seconds (default 1800). Runs that do not share the lock can overlap (another `SDLC_SUITE_LOCK_DIR`, or a `run` started inside a suite); then a green run that ends after a red one, or that ended while a later-killed run was going, still stamps. The lock is `/tmp/sdlc-suite.lock`, on Windows `%ProgramData%\sdlc-suite.lock`; `SDLC_SUITE_LOCK_DIR` overrides it. A raw test command and the hygiene checks do not take it |
 | `src/hooks/record-verification.js` | run by `/sdlc:verify` | turns a verifier report into the `## Verification` section and the marker |
 | `instructions/*-snippet.md` | injected each session by `session-start-instructions.js` | the instructions Claude follows on a block, including the TDD mandate. The same hook warns when a legacy install is still wired. It turns on auto-update for this plugin's marketplace (see Auto-update below). It sets `"promptCacheTtl": "1h"` in the user settings file when a per-token backend would use the 5-minute prompt cache (opt out with `~/.claude/sdlc-cache-ttl.disabled`). It copies `mainModel` from `~/.claude/sdlc-review.json` into settings `model`. Both settings apply from the next session |
 | `src/statusline.js`, `src/lib/day-cost.js`, `src/lib/pending-model.js`, `src/statusline-install.js` | the installer copies all but itself to the plugin data directory | the opt-in status line and its installer (see [Status line](#status-line)) |
@@ -694,6 +694,8 @@ known from the index at hook time. These shapes are blocked:
 - `-C otherdir`.
 - a `cd` out of the repo.
 - a commit wrapped in `bash -c`, `eval`, `$( )` or a heredoc.
+- a program name or git subcommand computed at run time (`$VAR`, `$(...)`), in a
+  command that mentions git. Write it out literally.
 
 It fails closed by design.
 
@@ -730,8 +732,12 @@ a TDD verdict that depends on the commit message. With the TDD mandate on, the
 marker (and a replayed review-in-flight note) stands only when the TDD gate for the
 current command says continue. A message that carries a `Refactor:` line is never
 answered from the 30-second prior-block marker. The checks run again. Claude writes
-the marker on `TDD_GATE: PASS` by running the `printf` from the block message
-verbatim. That command recomputes both hashes at write time. Then Claude
+the marker on `TDD_GATE: PASS`. It first runs `review-snapshot-cli.js`: the
+`staged` hash it prints must equal the report's `REVIEWED_STAGED` line. If they
+differ, the report has no such line, or the command fails, Claude writes no
+marker and reruns the review. When they are equal, it runs the `printf` from the
+block message verbatim. That command recomputes both hashes at write time. The
+hook does not check the compare itself. Then Claude
 stops. A completed review does not grant permission to commit.
 
 The lock, `.git/.claude-review-in-progress`, means "a review was requested
@@ -855,6 +861,11 @@ value. No real compaction was triggered in testing.
   other by id. That was two runs, each with two short Haiku agents: one for
   survival and reports, one for message and stop. Not tested:
   foreground agents, teammates, long runs or two clears in a row.
+- **Background commands.** The mod does not wait for them or track them, and the
+  list carried across a clear holds agents only. The `auto` handoff does not wait
+  either: it is told to record each under In flight, with where its output goes.
+  Not tested: whether a main-session background command survives `/clear`, or
+  whether its completion reaches the new session.
 - **Draft.** The mod does not act while the prompt box holds text. Text typed
   into the box stays there through a clear and is not sent. Not tested: a draft
   with a paste or an image, or an open slash-command menu.

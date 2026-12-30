@@ -90,7 +90,7 @@ suite does not count toward the 15 minutes.
 
 When the prompt asks for the full suite, run it as a background command. Do
 not end your turn while it runs: SubagentStop fires even then, and the session
-drops you from its list of live agents. Append `; echo suite-rc=$?` to the
+drops you from its list of live agents. Append `; printf '\nsuite-rc=%s\n' "$?"` to the
 command, then wait in foreground calls of
 `for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
 (timeout 600000, at most 6 calls). These calls do not count toward the 20

@@ -443,7 +443,7 @@ the first two safe.
    then 93 (corpus artefacts against the scorer), then the second cross-run
    pin's fixtures against the first.
 2. **Reviewers always run in a throwaway worktree** at HEAD with the staged
-   diff applied (`git worktree add <dir> HEAD`, then pipe `git diff --cached`
+   diff applied (`git worktree add <dir> HEAD`, then pipe `git diff --cached --binary`
    from the main tree into `git apply --index` in the worktree), and run their
    tests there. `--index` is not optional: without it the worktree's index
    still equals HEAD, and a reviewer that reads the diff the way the agent
@@ -466,7 +466,7 @@ the first two safe.
 cannot (§10). A fresh implementer sub-agent is dispatched into the reviewer's
 worktree with the step, the original report and the findings (§21.3), fixes
 it there and re-runs the step's whole GATE in that worktree. The fix is then
-exported with `git diff` there and applied to the main tree twice:
+exported with `git diff --binary` there and applied to the main tree twice:
 `git apply --cached <patch>` for the index and `git apply <patch>` for the
 working tree. It conflicts only if the next implementer edited the same
 lines, in which case that pair falls back to sequential.
@@ -762,7 +762,7 @@ A full suite runs only through `suite-stamp.js run`, which lets one run per host
 go at a time; the rest print `WAITING` and wait. Run it as a background command:
 wait plus run can pass the 10 minute foreground limit. The orchestrator writes it to a file and puts that
 path and the path of `suite-stamp.js` (`tools/`, two levels above this skill's
-directory) in every implementer prompt. It is run as
+directory) in every implementer and reviewer prompt. It is run as
 `suite-stamp.js run --cmd-file <file>` and reused with `check`: a green run
 counts until the tree or the command changes, or an hour passes. `check` puts
 back a `coverage.xml` the run wrote if it was changed or deleted since; one the
@@ -1378,11 +1378,13 @@ main tree (§7a.2). Your working directory resets between commands, so every
 command carries its own `cd <path> &&`.
 A full suite, if the GATE below is one, runs only as
 `node <suite-stamp> run --cmd-file <file>`, as a background command with
-`; echo suite-rc=$?` appended. Do not end your turn while it runs: wait in
+`; printf '\nsuite-rc=%s\n' "$?"` appended. Do not end your turn while it runs: wait in
 foreground calls of
 `for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
-(timeout 600000, at most 6 calls). Exit 2 with `gave up` means the suite did
-not run.
+(timeout 600000, at most 6 calls). If the suite is still running after 6
+calls, it did not finish: not a pass and not a red gate. Report it as did not
+finish. Exit 2 with `gave up` means the suite did not run: report that the same
+way. In either case end with `TDD_GATE: FAIL` and name that as the reason.
 
 SNAPSHOT CLI: <absolute path of review-snapshot-cli.js, in the folder the
 block message names>. Run it for your snapshot check.

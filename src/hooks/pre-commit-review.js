@@ -421,6 +421,12 @@ function markerRecipe(markerPath, coveragePath, tag) {
 // they are namespaced; the marker tag is a label and stays bare, which
 // TAG_NOTE says outright so a namespaced agent name does not leak into it.
 const REVIEW_CMD = cmd('code-review-pre-commit');
+// What every "on TDD_GATE: PASS" instruction asks for, up to the recipe itself.
+// The recipe hashes the index as it then stands, so only this compare shows the
+// reviewer saw that diff (skills/code-review-pre-commit/SKILL.md, post-review).
+const STAGED_COMPARE = 'first run `node "' + path.join(__dirname, 'review-snapshot-cli.js') + '"` and compare its ' +
+    '`staged` hash with the report\'s REVIEWED_STAGED line. If they differ, the report has no such line, or the ' +
+    'command fails, write no marker: show both values and rerun the review. If they are equal, run exactly: ';
 // Where the skill resolves each round's model, at this hook's own location
 // (like TIMING_CMD below), so it runs wherever the plugin is installed.
 const REVIEW_CONFIG_CMD = 'node "' + path.join(__dirname, 'review-config-cli.js') + '" review --round <n>';
@@ -1237,7 +1243,7 @@ function main() {
                     agent('code-reviewer-deep') + '. Rerun round 1 with ' + REVIEW_CMD + ' --fresh (no --deep).';
                 block('deep-round-one', reason,
                     'PRE_COMMIT_REVIEW: ' + reason + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
-                    ' On TDD_GATE: PASS run exactly: ' +
+                    ' On TDD_GATE: PASS ' + STAGED_COMPARE +
                     markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') + TAG_NOTE + '.');
             }
             // The round cap: a marker for a round past maxRounds is not accepted.
@@ -1313,7 +1319,7 @@ function main() {
                 ' for this exact staged diff and no PASS marker matches it';
             block('review-in-flight', reason,
                 'PRE_COMMIT_REVIEW: ' + note + reason + '. Finish that review and, on ' +
-                    'TDD_GATE: PASS, run exactly: ' + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
+                    'TDD_GATE: PASS, ' + STAGED_COMPARE + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
                     TAG_NOTE + '; or run `rm ' +
                     shellQuote(LOCK_FILE) + '` to request a fresh review.');
         }
@@ -1654,7 +1660,7 @@ function main() {
     block('review-required', reason,
         'PRE_COMMIT_REVIEW: ' + fastPathSkipNote + 'Run ' + REVIEW_CMD + ' --fresh on the ' +
         'staged files: ' + fileList + semanticNote + '. ' + deferredLine + declaredRefactorLine(tddGate) + testsAddedLine(diffRead.text, policy.max_tests_per_commit) + ' ' + roundsPolicy(resolveRounds(toplevel, stagedForConfig())) +
-        ' On TDD_GATE: PASS run exactly: ' + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
+        ' On TDD_GATE: PASS ' + STAGED_COMPARE + markerRecipe(MARKER_FILE, coveragePath, 'code-reviewer:round1:PASS') +
         TAG_NOTE + '. On TDD_GATE: FAIL do not write the marker. Either way, record the round by running ' +
         'exactly: ' + TIMING_CMD + ' (fill in the placeholders).',
         markerStateForLog(markerBody, markerFresh, diffHash, covHash));

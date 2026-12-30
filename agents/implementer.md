@@ -28,9 +28,12 @@ is the single source for the full contract, and this file does not restate it.
   the host holds the lock, and wait plus run can pass the 10 minute foreground
   limit. Do not end your turn while it runs:
   SubagentStop fires even then, and the session drops you from its list of
-  live agents. Append `; echo suite-rc=$?` to the command, then wait in
+  live agents. Append `; printf '\nsuite-rc=%s\n' "$?"` to the command, then wait in
   foreground calls of `for i in $(seq 55); do grep -q '^suite-rc=' <output file> && break; sleep 10; done`
-  (timeout 600000, at most 6 calls). Report a `SLOW:`
+  (timeout 600000, at most 6 calls). If the suite is still running after 6
+  calls, it did not finish: not a pass and not a red gate. Report it as did not
+  finish. Exit 2 with `gave up` means the suite did not run: report that the same
+  way. Report a `SLOW:`
   line; never skip or delete a test to get under it.
 - Write program names literally in shell commands. No `$VAR` or `$(...)` as
   the command word. The commit gate blocks it when the command also mentions

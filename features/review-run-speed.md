@@ -35,10 +35,12 @@
 - src/hooks/lib/review-markers.js
 - src/hooks/lib/steps.js
 - src/hooks/lib/suite-lock.js
+- src/hooks/pre-commit-review.js
 - src/hooks/review-guard.js
 - src/hooks/review-snapshot-cli.js
 - src/hooks/test-branch-report.js
 - src/hooks/test-commit-command.js
+- src/hooks/test-pre-commit-review.js
 - src/hooks/test-review-guard.js
 - src/hooks/test-review-snapshot.js
 - src/hooks/test-steps.js
@@ -49,6 +51,23 @@
 - tools/test-suite-stamp.js
 
 ## History
+
+- 2026-12-30 `d84ab3b` — review: fix seven branch review findings
+  - .claude-plugin/plugin.json
+  - README.md
+  - agents/implementer.md
+  - agents/verifier.md
+  - commands/verify.md
+  - skills/branch-review-run/reviewer-prompt.md
+  - skills/plan-spec/SKILL.md
+  - skills/plan-spec/reference.md
+  - src/hooks/lib/branch-report.js
+  - src/hooks/review-guard.js
+  - src/hooks/test-branch-report.js
+  - src/hooks/test-review-guard.js
+  - src/hooks/test-review-snapshot.js
+  - src/test-branch-review-skill.js
+  - src/test-plugin-layout.js
 
 - 2026-12-30 `b16db3b` — suite-stamp: run one full suite at a time on a machine
   - .claude-plugin/plugin.json

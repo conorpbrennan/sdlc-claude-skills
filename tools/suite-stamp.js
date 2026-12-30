@@ -7,11 +7,14 @@
 //     (created, or gave a new mtime) is copied into the git dir. Exits with the command's status, and says SLOW
 //     when it took longer than five minutes. The command's stamp is dropped before
 //     it starts and again when it ends red, so a red or killed run leaves none.
-//     Not covered: a green run of the same command that ends after a red one still
-//     stamps, as does one that ended while a run that was later killed was going.
 //     Only one run per host runs its suite at a time (src/hooks/lib/suite-lock.js);
 //     the others wait, and exit 2 without running after SDLC_SUITE_LOCK_WAIT
-//     seconds (default 1800). SIGINT, SIGTERM and SIGHUP go to the suite's
+//     seconds (default 1800).
+//     Not covered: runs that do not share the lock (another SDLC_SUITE_LOCK_DIR, a
+//     run started inside a suite, or the limits in suite-lock.js) can overlap. Then
+//     a green run that ends after a red one still stamps, as does one that ended
+//     while a run that was later killed was going.
+//     SIGINT, SIGTERM and SIGHUP go to the suite's
 //     process group, and an interrupted run is not stamped. check never waits.
 //   suite-stamp.js check --cmd-file <file>
 //     Exits 0 when that command is stamped green on the current tree and coverage.xml
