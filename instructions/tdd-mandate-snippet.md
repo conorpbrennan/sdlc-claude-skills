@@ -34,7 +34,7 @@ Everything that IS code needs a test, shell scripts included.
 To exempt a path, add it to `exempt_paths` in `~/.claude/tdd-mandate.json`
 (a trailing slash makes it a directory prefix).
 
-What counts as a test: the README's TDD section.
+What counts as a test: the TDD mandate section of the sdlc plugin's `docs/reference.md`.
 
 A new row in an existing test table satisfies the mandate (any added non-comment line counts).
 

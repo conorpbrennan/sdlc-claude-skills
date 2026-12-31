@@ -89,7 +89,7 @@ edit made there is lost on the next update, and it never reaches the repo.
 
 `/sdlc:branch-review on|off|status` lists or unlists the current repo in the branch-review repos config.
 
-See `README.md` for how the pieces fit together at run time.
+See `docs/reference.md` for how the pieces fit together at run time.
 
 ## Code Review
 
