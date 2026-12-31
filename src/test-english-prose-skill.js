@@ -31,7 +31,7 @@ const fableAfter = (() => {
 })();
 
 // Files a claim in the Fable After must be traceable to.
-const SOURCE_FILES = ['README.md', 'src/hooks/agent-tier-gate.js', 'src/hooks/lib/fable-access.js',
+const SOURCE_FILES = ['docs/reference.md', 'src/hooks/agent-tier-gate.js', 'src/hooks/lib/fable-access.js',
     'src/hooks/lib/review-config.js'];
 const sourceText = SOURCE_FILES.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
 const codeSpans = (fableAfter.match(/`[^`\n]+`/g) || []).map((x) => x.slice(1, -1));
@@ -96,9 +96,9 @@ const checks = [
         })()],
     ['known-invented phrases are absent from the Fable After',
         fableAfter.length > 0 && !/wastes a turn/i.test(fableAfter) && !/for an account/i.test(fableAfter)],
-    ['every code span in the Fable After exists in the README or the source',
+    ['every code span in the Fable After exists in the reference or the source',
         codeSpans.length > 0 && codeSpans.every((c) => sourceText.includes(c))],
-    ['every identifier-like or capitalised mid-sentence word in the Fable After exists in the README or the source',
+    ['every identifier-like or capitalised mid-sentence word in the Fable After exists in the reference or the source',
         plainWords.length > 0 && plainWords.every((w) => sourceText.includes(w))],
     [`file is under ${MAX_CHARS} characters`, raw.length < MAX_CHARS],
 ];
