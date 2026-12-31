@@ -1,6 +1,6 @@
 # sdlc
 
-sdlc is a Claude Code plugin that stops Claude committing code without a test and a review. A few kinds of commit are exempt, [listed below](#what-it-blocks). It adds hooks that block the commit, agents that do the work and the review, and commands that run the steps around them.
+sdlc is a Claude Code plugin that stops Claude committing code without a test and a review. Some commits are exempt, [listed below](#what-it-blocks). It adds hooks that block the commit, agents that do the work and the review, and commands that run the steps around them.
 
 The hooks act on what Claude does. A commit you make in your own terminal is not checked. They catch honest mistakes. They are not a security boundary.
 
@@ -29,7 +29,7 @@ These are on in every repo once you install:
 | A commit message with no `Co-Authored-By` line | Add the line |
 | Edits to the tree while a review is running | Wait for the report |
 
-Commits with no code in them skip the test, review and branch checks. A change that only touches comments skips the review. By default, a commit that only adds tests has no review of its own. It is read with the next one.
+Commits with no code in them skip the test, review and branch checks. A change that only touches comments skips the review. So does Python code when fresh test coverage already meets the thresholds. By default, a commit that only adds tests has no review of its own. It is read with the next one.
 
 These are off until you list the repo:
 
@@ -72,10 +72,10 @@ It is on by default, in trusted workspaces, and fires at most once per session. 
 ## What it changes on your machine
 
 - **Your settings.** It edits `~/.claude/settings.json` and backs it up first. It turns on auto-update for this plugin. If you use an API key or a cloud provider and haven't chosen a prompt cache lifetime, it sets one hour. Turning the plugin off does not undo these.
-- **Your repos.** It writes `features/<branch>.md` on feature branches and adds a git note to Claude's commits.
+- **Your repos.** It writes `features/<branch>.md` on feature branches.
 - **Your sessions.** It can clear a long session and carry on, and it can stop the main session editing code. Both are [cost controls](#how-it-keeps-cost-down).
 
-It never edits your `CLAUDE.md`. [Full list](docs/reference.md#what-gets-installed-where).
+It never edits your `CLAUDE.md`. [More detail](docs/reference.md#what-gets-installed-where).
 
 ## Install
 
@@ -104,7 +104,7 @@ Updates arrive on their own. To update now, run these and restart:
 | `/sdlc:review-timing` | See where the gates spend time |
 | `/sdlc:sonar-triage` | Sort a pull request's Sonar findings into real and false |
 
-Test, review and commit-message steps switch off only in your user settings, never in a repo's. If an opt-out file has turned a step off, `/sdlc:steps on` can't turn it back on. [The rules](docs/reference.md#turning-steps-off).
+In the steps config, test, review and commit-message steps switch off only in your user settings, not a repo's. A `.claude/tdd-mandate.disabled` file in a repo still turns off the test-first check there. If an opt-out file has turned a step off, `/sdlc:steps on` can't turn it back on. [The rules](docs/reference.md#turning-steps-off).
 
 ## Where the detail is
 
