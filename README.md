@@ -10,7 +10,7 @@ The hooks act on what Claude does. A commit you make in your own terminal is not
 2. **Plan, if it's big.** `/sdlc:plan-spec` splits the work into steps, one commit each. This is your choice. No hook requires a plan.
 3. **Build, test first.** Claude writes the failing test, then the code. In a plan, a fresh agent builds each step.
 4. **Review.** When Claude tries to commit, the hook stops it and asks for a review. A separate agent reads the staged diff, runs the risky parts and answers PASS or FAIL.
-5. **Commit.** A PASS lets that exact diff through for 10 minutes. Change the diff and it needs a new review. A PASS is not permission to commit. You give that, either each time or up front for a whole plan run.
+5. **Commit.** A PASS lets that exact diff through for 10 minutes. Change the diff, or the coverage report, and it needs a new review. A PASS is not permission to commit. You give that, either each time or up front for a whole plan run.
 6. **Verify.** `/sdlc:verify` runs the finished work against your acceptance criteria and records the result.
 7. **Open the pull request.** `/sdlc:branch-review` first reads the whole branch for faults that only show across files.
 
@@ -22,7 +22,7 @@ These are on in every repo once you install:
 
 | Blocked | Way through |
 |---|---|
-| Code with no test, or code edited before its test | Commit the test first, or declare a refactor that existing tests cover |
+| Code with no test, or code edited before its test | Add the test to the commit, commit it first, or declare a refactor that existing tests cover |
 | Code with no passing review | Run the review the hook asks for |
 | Code committed on `main`, `master`, `develop` or `trunk` | Use a branch |
 | Code on a branch with no written requirement | Fill in `features/<branch>.md` |
@@ -79,7 +79,7 @@ It never edits your `CLAUDE.md`. [More detail](docs/reference.md#what-gets-insta
 
 ## Install
 
-You need Claude Code, git and Node.js.
+You need Claude Code, git and Node.js. `/sdlc:plan-spec` and `/sdlc:review-timing` also need Python 3.
 
 ```
 /plugin marketplace add conorpbrennan/sdlc-claude-skills
@@ -104,7 +104,7 @@ Updates arrive on their own. To update now, run these and restart:
 | `/sdlc:review-timing` | See where the gates spend time |
 | `/sdlc:sonar-triage` | Sort a pull request's Sonar findings into real and false |
 
-In the steps config, test, review and commit-message steps switch off only in your user settings, not a repo's. A `.claude/tdd-mandate.disabled` file in a repo still turns off the test-first check there. If an opt-out file has turned a step off, `/sdlc:steps on` can't turn it back on. [The rules](docs/reference.md#turning-steps-off).
+In the steps config, test, review and commit-message steps switch off only in your user settings, not a repo's. A `.claude/tdd-mandate.disabled` file in a repo still turns off the whole test gate there. If an opt-out file has turned a step off, `/sdlc:steps on` can't turn it back on. [The rules](docs/reference.md#turning-steps-off).
 
 ## Where the detail is
 
